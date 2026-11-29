@@ -1470,7 +1470,8 @@ function levelUpPop(lv, rewards) {
 }
 function pause(on) {
   if (mode !== 'fight') return;
-  input.reset(); game.stoppedInput = null;
+  // Clear live controls at the menu boundary. A tap already accepted during hitstop belongs to the fight.
+  input.reset();
   game.paused = on; showScreen(on ? 'pause' : 'hud');
   if (on) sound.music(null); else if (game.phase === 'fight') sound.music('battle');
 }
