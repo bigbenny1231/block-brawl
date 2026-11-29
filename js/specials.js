@@ -12,6 +12,7 @@ export const SPECIALS = {
       ft.anim.fuse = f < 44 ? f / 44 : 0;
       if (f % 10 === 0 && f < 44) g.sfx('fuse');
       if (f === 44) {
+        ft.specialAccent('burst', ft.x, ft.y + ft.h * 0.5, ft.w);
         g.explode(ft.x, ft.y + ft.h * 0.5, ft, { dmg: 21, kb: 10, g: 1.65, a: 60 }, 2.8 * ft.size, false);
         ft.pct = Math.min(999, ft.pct + 6); ft.vy = 9; ft.grounded = false; ft.plat = null;
       }

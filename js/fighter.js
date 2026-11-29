@@ -2,6 +2,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CHARS, buildChar, BASE_YAW } from './characters.js';
 import { SPECIALS, SPECIAL_POSES, VICTORY_POSES, MOVE_MODS, SPECIAL_LAND, SIGNATURE_VICTORY } from './specials.js';
+import { motionFor } from './combat-motion.js';
 
 export const DT = 1 / 60;
 export const PCOLORS = ['#ff3b4e', '#3b8bff', '#ffc93b', '#3bdc6e'];
@@ -64,20 +65,22 @@ const SIGNATURE_STRIKES = {
       { aRx: -1.55, aRz: 0.28, aLz: 0.78, hy: -0.62, hx: 0.46, lLx: -0.85, lRx: 0.45 }],
   },
 };
-const SWEEP_ANGLES = { ftilt: 0.18, dtilt: 0.05, utilt: 1.35, fair: 0.18, bair: 2.95, uair: 1.45, dair: -1.4 };
+const SWEEP_ANGLES = { jab: 0, ftilt: 0.18, dtilt: 0.05, utilt: 1.35, fair: 0.18, bair: 2.95, uair: 1.45, dair: -1.4 };
 
 export class Fighter {
   constructor(game, slot, charId, cpu, level, cos = {}) {
     this.game = game; this.slot = slot; this.cpu = cpu; this.level = level; this.cos = cos;
     this.c = CHARS[charId]; this.id = charId;
     this.moves = moveset(this.c);
+    this.motion = motionFor(this.c);
     this.baseSize = cos.size || 1; this.size = this.baseSize;
     this.buffs = { power: 0, speed: 0, giant: 0, star: 0, hammer: 0, barrier: 0 }; this.held = null;
     this.rig = buildChar(charId, cos);
     this.color = PCOLORS[slot];
     this.stocks = 3; this.kos = 0; this.falls = 0; this.dealt = 0;
     this.pose = { ...N0 };
-    this.anim = { run: 0, t: Math.random() * 10, flip: 0, squash: 1, faceVis: 1, tint: 0, alpha: 1 };
+    this.anim = { run: 0, t: Math.random() * 10, flip: 0, squash: 1, turn: 0, facing: 1, tilt: 0, alpha: 1 };
+    this.prior = {};
     this.hitIds = new Set();
     // shield bubble
     const sh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.ShaderMaterial({
@@ -103,18 +106,32 @@ export class Fighter {
     Object.assign(this, { x, y, vx: 0, vy: 0, kbx: 0, kby: 0, facing, grounded: false, plat: null, jumps: this.c.jumps, pct: 0,
       state: 'air', stateT: 0, move: null, moveKey: null, invuln: 0, shieldHP: 100, hitstun: 0, launched: false, fastFall: false,
       dropT: 0, ledgeCD: 0, upUsed: false, airDodged: false, rushUsed: false, blinkUsed: false, lag: 0, spec: null, specData: {},
-      lastHitter: null, lastHitT: 0, hitFlash: 0, hurtX: 0, hurtY: 0, noGrav: false, respawnT: 0, victory: false, ledgeSide: 0, shieldStun: 0, helplessT: 0, held: null, combo: 0, comboT: 0, painted: 0 });
+      lastHitter: null, lastHitT: 0, hitFlash: 0, hurtX: 0, hurtY: 0, noGrav: false, respawnT: 0, victory: false, ledgeSide: 0, shieldStun: 0, helplessT: 0, held: null, combo: 0, comboT: 0, painted: 0, webbed: 0 });
     if (this.buffs) for (const k in this.buffs) this.buffs[k] = 0;
     this.size = this.baseSize || 1;
+    this.anim.facing = facing; this.anim.turn = 0; this.anim.tilt = 0; this.anim.flip = 0; this.anim.alpha = 1;
+    this.renderX = x; this.renderY = y; this.captureRenderState();
     this.rig.root.visible = true;
   }
   setState(s) { this.state = s; this.stateT = 0; }
+  captureRenderState() {
+    const p = this.prior;
+    p.x = this.x; p.y = this.y; p.state = this.state; p.frame = this.stateT;
+  }
+  samplePosition(alpha) {
+    const p = this.prior;
+    // Respawns and teleports have separate effects and must appear at their final position.
+    const continuous = Math.abs(this.x - p.x) < 2 && Math.abs(this.y - p.y) < 2 && (this.state !== 'respawn' || p.state === 'respawn');
+    this.renderX = continuous ? lerp(p.x, this.x, alpha) : this.x;
+    this.renderY = continuous ? lerp(p.y, this.y, alpha) : this.y;
+  }
 
   // ------------------------------------------------------------ update
   update(inp) {
     const g = this.game, c = this.c;
     this.anim.t += DT;
     if (this.hitFlash > 0) this.hitFlash--;
+    if (this.webbed > 0) this.webbed--;
     if (this.state === 'dead') {
       if (this.stocks > 0 && --this.respawnT <= 0) this.respawn();
       return;
@@ -319,14 +336,20 @@ export class Fighter {
     else this.airDrift(inp, 0.8);
     if (m.lunge && f === m.hb[0].f0 - 2) this.vx = this.facing * m.lunge * 2;
     const first = m.hb[0];
-    if (f === first.f0 - 1) g.sfx(m.sfx);
+    if (f === first.f0 - 1) g.sfx(m.sfx === 'spin' ? m.sfx : this.motion.sound, m.strong ? 0.88 : 0.48);
     const sz = this.size;
-    const sweep = SWEEP_ANGLES[this.moveKey];
-    if (f === first.f0 && SIGNATURE_STRIKES[this.id] && sweep !== undefined) {
-      const angle = this.facing > 0 ? sweep : Math.PI - sweep;
-      const color = this.id === 'nebulo' ? '#f993ff' : this.id === 'brimshell' ? '#ff9e58' : '#ffdf99';
-      g.fx.accent('slash', this.x + first.x * sz * this.facing, this.y + first.y * sz,
-        first.r * sz * 3.05, first.r * sz * 2.05, angle, color, 0.145, 0.22, 0.75);
+    if (f === first.f0) {
+      const x = this.x + first.x * sz * this.facing, y = this.y + first.y * sz;
+      const reach = first.r * sz;
+      if (first.radial) {
+        g.fx.ring(x, y, 0.85, reach * 1.32, 0.18, this.c.fx[1], true);
+      } else {
+        const sweep = SWEEP_ANGLES[this.moveKey] ?? 0, angle = this.facing > 0 ? sweep : Math.PI - sweep;
+        const quick = this.moveKey === 'jab';
+        g.fx.accent(quick ? 'trail' : this.motion.trail, x, y,
+          reach * (quick ? 2.1 : 3.05), reach * (quick ? 0.78 : 2.05), angle, this.c.fx[1],
+          quick ? 0.11 : 0.16, 0.22, quick ? 0.54 : 0.76);
+      }
     }
     if (m.armor && f >= m.armor[0] && f <= m.armor[1]) this.armor = true;
     if (m.rehit && f % m.rehit === 0) this.hitIds.clear();
@@ -375,20 +398,38 @@ export class Fighter {
     }
   }
   toHelpless() { if (this.grounded) this.setState('idle'); else { this.setState('helpless'); this.helplessT = 0; } }
+  specialAccent(kind, x, y, reach = this.w) {
+    if (this.state !== 'special' || this.specData.cueFrame != null) return;
+    this.specData.cueFrame = this.stateT;
+    const color = this.c.fx[1];
+    const size = clamp(reach, 0.65, 1.6);
+    if (kind === 'burst') {
+      this.game.fx.ring(x, y, 0.85, size * 1.9, 0.22, color);
+      return;
+    }
+    const rising = kind === 'rise' || this.spec === 'up';
+    const angle = rising ? Math.PI / 2 : this.facing > 0 ? 0.18 : Math.PI - 0.18;
+    this.game.fx.accent(rising || kind === 'cast' ? 'trail' : this.motion.trail, x, y,
+      size * 2.65, size * (rising ? 1.04 : 1.52), angle, color, 0.19, 0.2, 0.7);
+  }
   updateSpecial(inp) {
     const f = this.stateT, c = this.c, g = this.game, S = this.specData, id = c.id, up = this.spec === 'up';
-    const H = (hb, x = this.x + hb.x * this.facing, y = this.y + hb.y, dir = this.facing) => g.hitCheck(this, hb, x, y, dir);
+    const H = (hb, x = this.x + hb.x * this.facing, y = this.y + hb.y, dir = this.facing) => {
+      this.specialAccent(hb.radial && !up ? 'burst' : 'strike', x, y, hb.r);
+      return g.hitCheck(this, hb, x, y, dir);
+    };
     const drift = (k = 0.7) => { this.vx = approach(this.vx, inp.x * c.air * k, c.air * 0.08); };
     if (this.grounded && !up) this.vx = approach(this.vx, 0, 0.8);
-    const launchUp = (v, vx = inp.x * 3) => { this.vy = v; this.vx = vx; this.kbx = this.kby = 0; this.grounded = false; this.plat = null; this.fastFall = false; };
+    const launchUp = (v, vx = inp.x * 3) => {
+      this.specialAccent('rise', this.x, this.y + this.h * 0.42);
+      this.vy = v; this.vx = vx; this.kbx = this.kby = 0; this.grounded = false; this.plat = null; this.fastFall = false;
+    };
 
     if (SPECIALS[id]) { SPECIALS[id](this, inp, f, up, S, { H, drift, launchUp }); return; }
     if (id === 'blockjack') {
       if (!up) {
         if (f === 11) {
           g.spawnProjectile(this, 'block'); g.sfx('blockCast');
-          g.fx.accent('trail', this.x + this.facing * this.w * 0.68, this.y + this.h * 0.64,
-            2.3 * this.size, 0.85 * this.size, this.facing > 0 ? 0 : Math.PI, '#bafb94', 0.16);
         }
         if (!this.grounded) { drift(0.6); if (f < 14 && this.vy < 0) this.vy *= 0.85; }
         if (f >= 30) this.setState(this.grounded ? 'idle' : 'air');
@@ -677,18 +718,20 @@ export class Fighter {
     this.spawnX = g.stage.spawns[this.slot][0] * 0.5; this.spawnY = 9;
     this.x = this.spawnX; this.y = this.spawnY; this.facing = this.spawnX > 0 ? -1 : 1;
     this.setState('respawn'); this.halo.visible = true; this.invuln = 150;
+    this.captureRenderState();
     g.sfx('respawn'); g.fx.burst(this.x, this.y + 1, 0, this.color, 40, 6, 0.8, 0.5);
   }
 
   // ------------------------------------------------------------ procedural animation
-  animate(dt, time) {
+  animate(dt, time, alpha = 1) {
     const r = this.rig, A = this.anim, st = this.state, c = this.c;
     r.root.visible = st !== 'dead' && !(this.entrance > 0);
     if (st === 'dead') return;
     const P = { ...N0 };
     let rate = 16;
     let bob = 0, lean = 0;
-    const f = this.stateT;
+    const frameStep = this.stateT - this.prior.frame;
+    const f = this.prior.state === st && frameStep === 1 ? lerp(this.prior.frame, this.stateT, alpha) : this.stateT;
     A.t += 0;
     const breathe = Math.sin(time * 3.2 + this.slot) * 0.5 + 0.5;
     if (this.victory) {
@@ -710,10 +753,11 @@ export class Fighter {
         break;
       case 'crouch': P.crouch = 0.65; P.hx = 0.35; P.aRx = -0.5; P.aLx = -0.4; break;
       case 'run': {
-        A.run += Math.abs(this.vx) * dt * (c.id === 'gogo' ? 2.4 : 1.55);
+        A.run += Math.abs(this.vx) * dt * 1.65 * this.motion.stride;
         const s = Math.sin(A.run * 2.2);
         const sp = Math.min(1, Math.abs(this.vx) / c.run);
-        P.lLx = s * 1.0 * sp; P.lRx = -s * 1.0 * sp; P.aLx = -s * 0.9 * sp; P.aRx = s * 0.9 * sp - 0.3; P.hx = 0.22 * sp; P.hy = s * 0.12;
+        P.lLx = s * sp; P.lRx = -s * sp; P.aLx = -s * 0.9 * sp; P.aRx = s * 0.9 * sp - 0.3;
+        P.hx = 0.22 * sp / this.motion.stride; P.hy = s * 0.12 * this.motion.drive;
         bob = Math.abs(Math.cos(A.run * 2.2)) * 0.09 * sp; rate = 24;
         break;
       }
@@ -735,7 +779,15 @@ export class Fighter {
         rate = 90;
         break;
       }
-      case 'special': this.specialPose(P, f); rate = 40; break;
+      case 'special': {
+        this.specialPose(P, f);
+        const sinceCue = f - (this.specData.cueFrame ?? f);
+        const recoil = this.specData.cueFrame == null ? 0 : Math.sin(Math.PI * clamp((sinceCue + 1) / 8, 0, 1));
+        P.hx += recoil * (this.spec === 'up' ? -0.12 : 0.13 * this.motion.drive);
+        P.hy += recoil * -0.10 * this.motion.drive;
+        rate = 44;
+        break;
+      }
       case 'hitstun': {
         const recoil = 1 - smooth(clamp(f / Math.max(5, this.hitstun), 0, 1));
         const curl = this.launched ? clamp((f - 3) / 7, 0, 1) * recoil : 0;
@@ -757,10 +809,10 @@ export class Fighter {
       case 'grabbed': P.aRx = -2.6 + Math.sin(time * 20) * 0.3; P.aLx = -2.4; P.hx = -0.3; P.hd = -0.3; break;
     }
     const k = 1 - Math.exp(-dt * rate);
-    const committedStrike = (st === 'attack' && f >= this.move.hb[0].f0)
-      || (st === 'special' && this.spec === 'n' && (this.id === 'blockjack' && f >= 11 || this.id === 'nebulo' && f >= 9));
-    const directPose = committedStrike || (st === 'hitstun' && f < 2);
-    for (const key in P) this.pose[key] = lerp(this.pose[key], P[key], directPose || (key === 'spinY' && st !== 'special') ? 1 : k);
+    const onContact = st === 'attack' && f >= this.move.hb[0].f0 - 1
+      || st === 'special' && this.specData.cueFrame >= f - 1 && this.specData.cueFrame <= f
+      || st === 'hitstun' && f < 2;
+    for (const key in P) this.pose[key] = lerp(this.pose[key], P[key], onContact || key === 'spinY' ? 1 : k);
     const p = this.pose;
     // apply
     r.armR.rotation.set(p.aRx, 0, -0.08 + p.aRz);
@@ -768,16 +820,15 @@ export class Fighter {
     r.hips.rotation.set(p.hx, p.hy, 0);
     r.head.rotation.set(p.hd, 0, 0);
     r.legL.rotation.x = p.lLx; r.legR.rotation.x = p.lRx;
-    r.face.rotation.y = BASE_YAW + p.spinY;
+    if (A.facing !== this.facing) { A.facing = this.facing; A.turn = 0.42; }
+    A.turn *= Math.exp(-dt * 19);
+    r.face.rotation.y = BASE_YAW + p.spinY - A.turn;
     if (r.cape) r.cape.rotation.x = 0.12 + Math.max(0, Math.abs(this.vx) * 0.05) + (this.grounded ? 0 : 0.35) + Math.sin(time * 4) * 0.04;
-    // facing flip
-    A.faceVis = lerp(A.faceVis, this.facing, 1 - Math.exp(-dt * 22));
-    const fv = Math.abs(A.faceVis) < 0.12 ? 0.12 * Math.sign(A.faceVis || 1) : A.faceVis;
     // squash
     A.squash = lerp(A.squash, 1, 1 - Math.exp(-dt * 12));
     const crouch = p.crouch * 0.16;
     const sy = A.squash * (1 - crouch), sxz = 1 / Math.sqrt(A.squash);
-    r.inner.scale.set(fv * sxz, sy, sxz);
+    r.inner.scale.set(this.facing * sxz, sy, sxz);
     // flips & spins
     if (A.flip > 0) { A.flip -= dt * 2.6; if (A.flip < 0) A.flip = 0; }
     let spinZ = 0;
@@ -791,13 +842,16 @@ export class Fighter {
     else if (st === 'helpless') spinZ = Math.sin(time * 5) * 0.15;
     else if (st === 'special' && this.c.id === 'bristle' && this.spec === 'up') spinZ = 0;
     else if (st === 'special' && this.c.id === 'bolt') spinZ = this.spec === 'up' ? (f > 3 && f < 18 ? -this.facing * (f - 3) / 15 * Math.PI * 2 : 0) : -this.facing * f * (f < 18 ? 0.5 : 0.9);
-    r.spin.rotation.z = spinZ;
+    const tumbling = st === 'hitstun' && this.launched || A.flip > 0 || st === 'special' && this.id === 'bolt';
+    const tiltDelta = spinZ - A.tilt;
+    A.tilt = tumbling ? spinZ : A.tilt + Math.atan2(Math.sin(tiltDelta), Math.cos(tiltDelta)) * (onContact ? 1 : k);
+    r.spin.rotation.z = A.tilt;
     // special-specific spins around y
     if (st === 'special' && this.c.id === 'bristle' && this.spec === 'up') r.face.rotation.y = BASE_YAW + f * 0.7;
-    if (st === 'roll') r.spin.rotation.z = -this.rollDir * (f / 22) * Math.PI * 2 * 0.0;
     // position
     const recoil = st === 'hitstun' ? Math.max(0, 1 - f / 5) : 0;
-    r.root.position.set(this.x + this.hurtX * recoil * 0.075, this.y + bob, 0);
+    this.samplePosition(alpha);
+    r.root.position.set(this.renderX + this.hurtX * recoil * 0.075, this.renderY + bob, 0);
     const fz = A.fuse || 0; r.root.scale.setScalar(this.size * (1 + fz * 0.25 + (fz > 0 ? Math.sin(time * 40) * 0.03 * fz : 0)));
     // tint / flash
     const mats = r.mats;
@@ -825,18 +879,20 @@ export class Fighter {
     else sh.visible = false;
     if (this.halo.visible) this.halo.rotation.y += dt * 2;
     if (st !== 'special') A.fuse = 0;
-    if (this.webbed > 0) this.webbed--;
     if (this.buffs.barrier > 0 && st !== 'shield') { sh.visible = true; sh.scale.setScalar(this.guardRadius() / this.size); sh.material.uniforms.k.value = 0.7; }
   }
   strikePose(P, [windup, contact], f, first, last, end) {
-    // Set the contact pose on the first active frame. Let the swing carry through the hit window.
+    // Drive continuously through the windup into the exact pose on the first active frame.
+    const style = this.motion;
+    const apex = Math.min(first - 0.65, first * style.wind);
     const release = Math.min(end - 1, last + 2);
-    const wind = easeOut(clamp(f / Math.max(1, first - 1), 0, 1));
+    const wind = smooth(clamp(f / Math.max(0.15, apex), 0, 1));
+    const drive = smooth(clamp((f - apex) / (first - apex), 0, 1));
     const follow = smooth(clamp((f - first) / Math.max(1, release - first), 0, 1));
     const recover = 1 - smooth(clamp((f - release) / (end - release), 0, 1));
     for (const key in N0) {
-      const a = windup[key] ?? 0, b = contact[key] ?? 0;
-      P[key] = f < first ? a * wind : (b + (b - a) * follow * 0.13) * recover;
+      const a = (windup[key] ?? 0) * style.drive, b = contact[key] ?? 0;
+      P[key] = f < apex ? a * wind : f < first ? lerp(a, b, drive) : (b + (b - a) * follow * style.follow) * recover;
     }
   }
   phasePose(P, pA, pB, f, f0, f1, t) {

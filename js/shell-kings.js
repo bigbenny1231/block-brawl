@@ -238,6 +238,7 @@ const SPECIALS = {
         const mx = ft.x + ft.facing * (ft.w * 0.5 + 0.2), my = ft.y + ft.h * 0.7;
         if (f === 12 || f === 41) {
           const last = f === 41;
+          if (!last) S.cueFrame = f;
           const a = Math.atan2(S.aim, ft.facing);
           g.fx.accent('trail', mx + ft.facing * 1.45 * s, my + S.aim * s, (last ? 5.2 : 3.7) * s,
             (last ? 2.2 : 1.6) * s, a, last ? '#ffd277' : '#ff9349', 0.18, 0.25);
@@ -297,8 +298,6 @@ const SPECIALS = {
       if (f === 9) {
         g.spawnProjectile(ft, 'paintGlob');
         g.sfx('paintCast');
-        g.fx.accent('slash', tipX, ft.y + ft.h * 0.72, 2.55 * s, 1.8 * s,
-          ft.facing > 0 ? 0.28 : Math.PI - 0.28, PAINT[0], 0.19, 0.31);
         g.fx.burst(tipX, ft.y + ft.h * 0.75, 0.2, PAINT[0], 10, 4, 0.4, 0.24);
       }
       if (f >= 28) ft.setState(ft.grounded ? 'idle' : 'air');

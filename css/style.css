@@ -354,6 +354,8 @@ body.touchui #toast{top:auto;bottom:12px}
 .mbar i{display:block;height:100%;background:var(--gold)}
 /* ---------- settings */
 .set-grid{position:absolute;top:min(16vh,62px);left:var(--sl);right:var(--sr);padding:12px 16px;display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+#audioTest{white-space:nowrap}
+#audioStatus{font:600 10px/1.2 system-ui,sans-serif;color:#efdbff}
 .set-help{position:absolute;left:var(--sl);right:var(--sr);bottom:12px;font-size:9.5px;line-height:1.55;opacity:.65;font-family:system-ui;font-weight:700;text-align:center}
 /* ---------- HUD extras */
 #timer{position:absolute;top:max(8px,env(safe-area-inset-top));right:var(--sr);font-size:min(3vw,6vh,26px);font-style:italic;text-shadow:0 3px 0 #000,0 0 12px rgba(0,0,0,.6);display:none;letter-spacing:.02em}
