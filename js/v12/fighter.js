@@ -70,7 +70,7 @@ const SWEEP_ANGLES = { jab: 0, ftilt: 0.18, dtilt: 0.05, utilt: 1.35, fair: 0.18
 const ACTION_BUFFER = 7;
 const READY_STATES = new Set(['idle', 'run', 'crouch', 'air']);
 const BUFFER_STATES = new Set(['attack', 'special', 'landing', 'jumpsquat', 'hitstun', 'roll', 'airdodge', 'spotdodge']);
-const hasAction = input => input.attackP || input.specialP || input.jumpP || input.shieldP;
+export const hasAction = input => input.attackP || input.specialP || input.jumpP || input.shieldP;
 
 export class Fighter {
   constructor(game, slot, charId, cpu, level, cos = {}) {
@@ -155,7 +155,7 @@ export class Fighter {
     this.queuedInput = null; this.queueLeft = 0;
     if (hasAction(inp)) return inp;
     return { ...inp, x: queued.x, y: queued.y, attackP: queued.attackP, specialP: queued.specialP,
-      jumpP: queued.jumpP, shieldP: queued.shieldP, shieldH: inp.shieldH || (queued.attackP && queued.shieldH) };
+      jumpP: queued.jumpP, shieldP: queued.shieldP, shieldH: queued.attackP ? queued.shieldH : inp.shieldH };
   }
 
   // ------------------------------------------------------------ update
@@ -305,7 +305,7 @@ export class Fighter {
     if (inp.attackP && inp.shieldH) return this.doGrab();
     if (inp.attackP) return this.doAttack(inp);
     if (inp.jumpP) return this.setState('jumpsquat');
-    if (inp.shieldH) { this.setState('shield'); this.vx *= 0.3; return; }
+    if (inp.shieldH || inp.shieldP) { this.setState('shield'); this.vx *= 0.3; return; }
     if (inp.y < -0.65 && inp.downTap && this.plat && this.plat.soft) { this.grounded = false; this.plat = null; this.dropT = 14; this.y -= 0.05; this.setState('air'); return; }
     if (inp.y < -0.65 && Math.abs(inp.x) < 0.5) { this.vx = approach(this.vx, 0, 1.2); if (this.state !== 'crouch') this.setState('crouch'); return; }
     if (Math.abs(inp.x) > 0.2) {
@@ -577,7 +577,7 @@ export class Fighter {
     const g = this.game;
     this.vx = approach(this.vx, 0, 1.5);
     this.shieldHP -= 0.2;
-    if (this.shieldHP <= 0) { this.setState('dizzy'); this.vy = 12; this.grounded = false; this.plat = null; g.sfx('shieldbreak'); g.fx.burst(this.x, this.y + this.h * 0.5, 0.3, this.color, 40, 12, 0.8, 0.6); return; }
+    if (this.shieldHP <= 0) { this.setState('dizzy'); this.vy = 12; this.grounded = false; this.plat = null; g.guardBreak(); g.sfx('shieldbreak'); g.fx.burst(this.x, this.y + this.h * 0.5, 0.3, this.color, 40, 12, 0.8, 0.6); return; }
     if (this.shieldStun > 0) return;
     if (inp.attackP) return this.doGrab();
     if (inp.jumpP) return this.setState('jumpsquat');
@@ -704,7 +704,6 @@ export class Fighter {
     if (this.state === 'shield') {
       const willBreak = this.shieldHP <= dmg * 1.3;
       this.showGuardContact(hx, hy, d, willBreak);
-      if (willBreak && this.shieldHP > 0) g.guardBreak(this);
       this.shieldHP -= dmg * 1.3; this.shieldStun = Math.round(4 + dmg * 0.6);
       this.vx = (dir || Math.sign(this.x - hx) || 1) * Math.min(10, 2 + dmg * 0.5);
       g.sfx('shield'); g.hitstop(3);
@@ -735,12 +734,13 @@ export class Fighter {
     if (this.id === 'bolt' && dmg > 3) g.fx.burst(this.x, this.y + this.h * 0.5, 0.3, '#ffd23a', 14, 9, 0.9, 0.3, { grav: 1.2, drag: 1 });
     if (this.held) { g.dropHeld(this); }
     if (att) { att.combo = (this.state === 'hitstun' || this.state === 'grabbed') && att.comboT > 0 ? att.combo + 1 : 1; att.comboT = this.hitstun + 24; }
+    const counter = !!att && this.state === 'attack' && this.stateT < this.move.hb[0].f0;
     this.launched = spd > 15;
     this.setState('hitstun');
     this.upUsed = false; this.airDodged = false; this.rushUsed = false; this.blinkUsed = false; this.fastFall = false; this.anim.alpha = 1;
     if (att) { this.lastHitter = att; this.lastHitT = g.frame; } this.hitFlash = 6;
     if (spd > 13) this.facing = -Math.sign(kx) || this.facing;
-    return { spd, dmg, kx, ky };
+    return { spd, dmg, kx, ky, counter };
   }
   showGuardContact(hx, hy, dir, broken) {
     const centerY = this.y + this.h * 0.5;

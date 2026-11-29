@@ -1,7 +1,7 @@
 const CACHE = 'bb-v12';
 const PREVIOUS_CACHE = 'bb-v11';
 const scope = new URL(self.registration.scope);
-const shell = new URL('index.html', scope).href;
+const shell = new URL('index.html', scope);
 const entry = 'js/v12/main.js';
 const assets = [
   'index.html', 'css/style.css?v=9', 'css/v12-combat.css', 'manifest.json',
@@ -24,7 +24,7 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   try {
     await cache.addAll(assets.map(path => new Request(new URL(path, scope), { cache: 'reload' })));
-    const html = await (await cache.match(shell)).text();
+    const html = await (await cache.match(shell.href)).text();
     if (!html.includes(`src="${entry}"`)) throw new Error('The new game page is not available yet.');
   } catch (error) {
     await caches.delete(CACHE);
@@ -49,6 +49,12 @@ self.addEventListener('fetch', e => {
 async function respond(req, url) {
   const cache = await caches.open(CACHE);
   const navigation = req.mode === 'navigate';
+  const gamePage = navigation && (url.pathname === scope.pathname || url.pathname === shell.pathname);
+  if (gamePage) {
+    // Keep the installed shell paired with this worker's modules while an update installs.
+    const cached = await cache.match(shell.href);
+    if (cached) return cached;
+  }
   if (!navigation) {
     const cached = await cache.match(req);
     if (cached) return cached;
@@ -56,9 +62,7 @@ async function respond(req, url) {
   try {
     return await fetch(req, { cache: 'no-cache' });
   } catch (_) {
-    if (navigation && (url.pathname === scope.pathname || url.pathname === new URL(shell).pathname)) {
-      return await cache.match(shell) || Response.error();
-    }
+    if (gamePage) return await caches.match(shell.href, { cacheName: PREVIOUS_CACHE }) || Response.error();
     return await caches.match(req, { cacheName: PREVIOUS_CACHE }) || Response.error();
   }
 }

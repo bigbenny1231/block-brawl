@@ -9,7 +9,7 @@ import { CHARS, CHAR_ORDER, BASE_YAW, PALETTES, HATS } from '../characters.js';
 import { STAGES, STAGE_ORDER, buildStage, BlockTextures } from '../stages.js';
 import { FX } from '../v11/fx.js';
 import { CombatFX } from './combat-fx.js';
-import { Fighter, PCOLORS, DT } from './fighter.js';
+import { Fighter, PCOLORS, DT, hasAction } from './fighter.js';
 import { AI } from '../ai.js';
 import { Input } from '../input.js';
 import { Sound } from '../v11/audio.js';
@@ -250,6 +250,7 @@ class Game {
     this.fx = new CombatFX(world); this.fighters = []; this.ais = []; this.projectiles = []; this.decor = [];
     this.stage = null; this.stages = {}; this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.shakeTime = 0; this.punch = 0;
     this.phase = 'idle'; this.phaseT = 0; this.attract = false; this.paused = false; this.timeScale = 1;
+    this.stoppedInput = null;
     this.camPos = new THREE.Vector3(0, 4, 30); this.camLook = new THREE.Vector3(0, 2, 0);
     this.cameraKick = new THREE.Vector2();
     this.softRim = new THREE.DirectionalLight('#fff', 0);
@@ -346,6 +347,7 @@ class Game {
     if (!this.attract) for (const f of this.fighters) { const t = makeTag(f.cpu ? 'CPU' : 'P1', f.color, !f.cpu); world.add(t); this.tags.push(t); }
     this.fx.clear(); this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.shakeTime = 0; this.punch = 0; this.timeScale = 1; this.paused = false;
     this.phase = this.attract ? 'fight' : 'countdown'; this.phaseT = 0;
+    this.stoppedInput = null;
     this.frameCamera(0, true);
     if (!this.attract) {
       $('#hud').dataset.arena = cfg.stage;
@@ -361,21 +363,20 @@ class Game {
       const cx = clamp(x, bx0, bx1), cy = clamp(y, by0, by1);
       if ((x - cx) ** 2 + (y - cy) ** 2 > hb.r * hb.r) continue;
       att.hitIds.add(t);
-      const counter = t.state === 'attack' && t.stateT < t.move.hb[0].f0;
       const res = t.takeHit(att, hb, dir, x, y);
       if (!res) continue;
       any = true;
       if (res === 'shield') continue;
-      this.onHitFx(att, res, cx, cy, t, counter);
+      this.onHitFx(att, res, cx, cy, t);
     }
     return any;
   }
-  onHitFx(att, res, x, y, target = null, counter = false) {
+  onHitFx(att, res, x, y, target = null) {
     if (att) { att.maxCombo = Math.max(att.maxCombo || 0, att.combo || 0); att.comboShow = att.combo; clearTimeout(att._ch); }
     if (!this.attract && res.dmg >= 9 && PD().settings.dmgNums) this.items.pop(x, y + 0.6, Math.round(res.dmg) + '%', res.dmg >= 15 ? '#ff5a3a' : '#ffffff');
     if (att && !att.cpu && res.spd > 12) haptic(Math.min(40, 10 + res.spd));
     if (res.armored) return;
-    const launch = res.spd > 20, heavy = res.dmg >= 9 || res.spd > 13;
+    const launch = res.spd > 20, heavy = res.dmg >= 9 || res.spd > 13, counter = res.counter;
     const tier = launch ? 'launch' : counter ? 'counter' : heavy ? 'heavy' : 'light';
     this.hitstop(launch ? 8 : counter || heavy ? 5 : res.dmg < 3 ? 1 : 2);
     const speed = Math.hypot(res.kx, res.ky);
@@ -397,8 +398,8 @@ class Game {
       }
     }
   }
-  guardBreak(target) {
-    if (!this.attract && !target.cpu) showCombatCue('GUARD BREAK', 'counter');
+  guardBreak() {
+    if (!this.attract && this.phase === 'fight') showCombatCue('GUARD BREAK', 'counter');
   }
   ko(f) {
     if (f.state === 'dead') return;
@@ -431,6 +432,7 @@ class Game {
   gameSet(winner) {
     if (this.phase === 'gameset') return;
     winner.queuedInput = null; winner.queueLeft = 0;
+    this.stoppedInput = null;
     this.phase = 'gameset'; this.phaseT = 0; this.winner = winner; this.timeScale = 0.35;
     banner('GAME!', true); sound.sfx('game'); sound.music(null);
   }
@@ -516,7 +518,7 @@ class Game {
       if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
       const dir = Math.sign(t.x - x) || t.facing * -1;
       const res = t.takeHit(t === owner ? null : owner, { ...hb, r }, dir, x, y);
-      if (res && res !== 'shield') this.onHitFx(owner, res, cx, cy);
+      if (res && res !== 'shield') this.onHitFx(owner, res, cx, cy, t);
     }
     this.fx.explosion ? this.fx.explosion(x, y, r, small) : this.fx.burst(x, y, 0.4, '#ffb040', 50, 12, 0.7, 0.5);
     this.sfx(small ? 'heavy' : 'boom'); this.shake(small ? 0.5 : 1.2); if (!small && !this.reducedMotion) flash(0.2);
@@ -586,15 +588,23 @@ class Game {
     for (const f of this.fighters) f.captureRenderState();
     for (const p of this.projectiles) { p.prevX = p.x; p.prevY = p.y; p.prevRZ = p.rz; p.prevRY = p.ry; }
     if (this.hitstopT > 0) {
-      const player = this.phase === 'fight' && this.fighters.find(f => !f.cpu);
-      if (player) player.bufferAction(input.poll());
+      if (this.phase === 'fight' && !this.attract) {
+        const pin = input.poll();
+        // Keep direction taps for guard and platform controls as well as button presses.
+        if (hasAction(pin) || ((pin.xTap || pin.downTap) && !hasAction(this.stoppedInput || EMPTY))) this.stoppedInput = pin;
+      }
       this.hitstopT--;
       return;
     }
     this.t += DT; this.phaseT++;
     this.stage.update(this.t, DT);
     const live = this.phase === 'fight' || this.phase === 'gameset';
-    const pin = input.poll();
+    let pin = input.poll();
+    const stoppedInput = this.stoppedInput;
+    this.stoppedInput = null;
+    if (stoppedInput && !hasAction(pin) && (hasAction(stoppedInput) || !(pin.xTap || pin.downTap))) {
+      pin = { ...stoppedInput, jumpH: pin.jumpH, shieldH: stoppedInput.attackP ? stoppedInput.shieldH : pin.shieldH };
+    }
     this.fighters.forEach((f, i) => {
       let inp = EMPTY;
       if (live) inp = f.cpu ? (this.cfg.training && this.dummyMode !== 'cpu' ? (this.dummyMode === 'jump' && this.frame % 70 === 0 ? { ...EMPTY, jumpP: true, jumpH: true } : EMPTY) : this.ais[i].think(this)) : pin;
@@ -627,7 +637,7 @@ class Game {
         const cx = clamp(p.x, t.x - t.w / 2, t.x + t.w / 2), cy = clamp(p.y, t.y, t.y + t.h);
         if ((p.x - cx) ** 2 + (p.y - cy) ** 2 < p.r * p.r) {
           const res = t.takeHit(p.owner, p.hb, Math.sign(p.vx), p.x, p.y);
-          if (res) { dead = true; if (res !== 'shield') this.onHitFx(p.owner, res, cx, cy); }
+          if (res) { dead = true; if (res !== 'shield') this.onHitFx(p.owner, res, cx, cy, t); }
         }
       }
       if (!dead && p.puddle && p.vy < 0) {
