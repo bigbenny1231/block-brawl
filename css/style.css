@@ -256,6 +256,15 @@ body.touchui #toast{top:auto;bottom:12px}
 .slot .tag{position:absolute;top:2px;left:4px;font-size:8px;padding:0 4px;border-radius:3px;background:var(--pc);z-index:2}
 .slot.off .sp{opacity:.35;border-style:dashed}
 .slot .tg{font-size:8.5px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);letter-spacing:.08em}
+@media (max-width:640px) and (orientation:landscape){
+  .setup-bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.55fr);gap:7px}
+  .setup-bottom .rules{padding:7px;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .setup-bottom .rule{gap:4px}
+  .setup-bottom .seg button{padding-inline:5px}
+  .setup-bottom .cpu-slots{padding:7px;gap:5px}
+  .setup-bottom .slot .tg{padding-inline:4px}
+  .setup-bottom .fight{grid-column:1/-1;justify-self:end;padding:8px 24px}
+}
 /* ---------- ladder */
 .ladder-track{position:absolute;top:min(18vh,70px);left:var(--sl);right:var(--sr);display:flex;align-items:center;justify-content:center;gap:min(1.2vw,10px)}
 .rung{position:relative;width:min(12vw,23vh,96px);aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:linear-gradient(180deg,#2c2546,#120f1c);border:2px solid rgba(255,255,255,.18);display:flex;align-items:flex-end;justify-content:center;transition:transform .3s}
