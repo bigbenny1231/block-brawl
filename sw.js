@@ -1,11 +1,12 @@
-const CACHE = 'bb-v11';
-const PREVIOUS_CACHE = 'bb-v10';
+const CACHE = 'bb-v12';
+const PREVIOUS_CACHE = 'bb-v11';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope).href;
-const entry = 'js/v11/main.js';
+const entry = 'js/v12/main.js';
 const assets = [
-  'index.html', 'css/style.css?v=9', 'manifest.json',
-  entry, 'js/v11/audio.js', 'js/v11/combat-motion.js', 'js/v11/fighter.js', 'js/v11/fx.js',
+  'index.html', 'css/style.css?v=9', 'css/v12-combat.css', 'manifest.json',
+  entry, 'js/v12/combat-fx.js', 'js/v12/combat-motion.js', 'js/v12/fighter.js',
+  'js/v11/audio.js', 'js/v11/fx.js',
   'js/v11/roster-moves.js', 'js/v11/shell-kings.js', 'js/v11/specials.js',
   'js/ai.js', 'js/cartoon-fighters.js', 'js/characters.js', 'js/demon-hunters.js', 'js/input.js',
   'js/items.js', 'js/profile.js', 'js/roster-moves.js', 'js/shell-kings.js', 'js/stages.js',
