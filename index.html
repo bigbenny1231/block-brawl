@@ -121,7 +121,14 @@
     <div class="ci-moves" id="ciMoves"></div>
   </div>
   <div class="sel-bottom">
-    <div class="roster" id="roster"></div>
+    <div class="roster-panel">
+      <div class="roster" id="roster" aria-label="Fighter roster" role="group"></div>
+      <div class="roster-nav" aria-label="Browse roster rows" role="group">
+        <button type="button" id="rosterPrev" aria-label="Previous roster row" aria-controls="roster"><span aria-hidden="true"></span></button>
+        <span id="rosterPosition" role="status"></span>
+        <button type="button" id="rosterNext" aria-label="Next roster row" aria-controls="roster"><span aria-hidden="true"></span></button>
+      </div>
+    </div>
     <div class="go-col">
       <button class="chip-btn" id="selLocker">✦ CUSTOMIZE</button>
       <button class="btn-primary" id="selNext"><span>NEXT</span></button>
