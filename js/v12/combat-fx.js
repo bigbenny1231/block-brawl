@@ -29,8 +29,9 @@ export class CombatFX extends FX {
     for (const f of fighters) {
       const ribbon = this.ribbons[f.slot];
       const launch = f.state === 'hitstun' && f.launched && f.stateT < 21;
-      const attack = f.state === 'attack' && f.stateT >= f.move.hb[0].f0 - 3
-        && f.stateT <= f.move.hb[f.move.hb.length - 1].f1 + 2;
+      const firstActive = f.state === 'attack' ? f.move.hb[0].f0 : 0;
+      const trailStart = Math.min(firstActive - 3, Math.ceil(firstActive * f.motion.wind));
+      const attack = firstActive > 0 && f.stateT >= trailStart && f.stateT <= f.move.hb[f.move.hb.length - 1].f1 + 2;
       const cue = f.specData.cueFrame;
       const special = f.state === 'special' && cue != null && f.stateT >= cue && f.stateT <= cue + 8;
       const kind = launch ? 'launch' : (attack || special ? 'swing' : '');
