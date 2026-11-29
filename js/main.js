@@ -47,7 +47,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = isMobile ? THREE.PC
 const QLIST = ['low', 'medium', 'high'];
 const QSET = {
   low: { pr: 1, shadow: 0, bloom: false, msaa: 0 },
-  medium: { pr: isMobile ? 1.25 : 1.5, shadow: isMobile ? 512 : 1024, bloom: true, msaa: 0 },
+  medium: { pr: 1.5, shadow: isMobile ? 512 : 1024, bloom: true, msaa: 0 },
   high: { pr: 2, shadow: isMobile ? 1024 : 2048, bloom: true, msaa: isMobile ? 0 : 4 },
 };
 let quality = QLIST.includes(params.get('q')) ? params.get('q') : (window.__bbSafe ? 'low' : (isMobile ? 'medium' : 'high'));
@@ -61,23 +61,20 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 world.environment = envTex; show.environment = envTex;
 
-let composer, renderPass;
+let composer, renderPass, bloomPass;
 function buildComposer() {
   const q = QSET[quality];
   const pr = Math.min(devicePixelRatio || 1, q.pr, 2);
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight, false);
-  if (composer) {
-    for (const pass of composer.passes) pass.dispose();
-    composer.dispose();
-  }
+  if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
   composer = null;
   if (q.bloom) {
     const rt = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { type: THREE.HalfFloatType, samples: q.msaa });
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
     renderPass = new RenderPass(world, camera);
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.92);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.92);
     composer.addPass(renderPass); composer.addPass(bloomPass); composer.addPass(new OutputPass());
   }
   renderer.shadowMap.enabled = q.shadow > 0;
@@ -183,7 +180,7 @@ function makePortraits() {
   const stub = { hitstopT: 0, fighters: [], sfx() {} };
   for (const id of CHAR_ORDER) {
     const p = new Fighter(stub, 0, id, false, 'normal');
-    p.state = 'idle'; p.grounded = true; p.facing = 1;
+    p.state = 'idle'; p.grounded = true; p.facing = 1; p.anim.faceVis = 1;
     p.animate(0.016, 0); sc.add(p.rig.root); p.shieldMesh.visible = false;
     p.rig.root.updateMatrixWorld(true);
     const hp = new THREE.Vector3(); p.rig.head.getWorldPosition(hp);
@@ -236,7 +233,7 @@ const EMPTY = { x: 0, y: 0, attackP: false, specialP: false, jumpP: false, jumpH
 class Game {
   constructor() {
     this.fx = new FX(world, true); this.fighters = []; this.ais = []; this.projectiles = []; this.decor = [];
-    this.stage = null; this.stages = {}; this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.shakeTime = 0; this.punch = 0;
+    this.stage = null; this.stages = {}; this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.punch = 0;
     this.phase = 'idle'; this.phaseT = 0; this.attract = false; this.paused = false; this.timeScale = 1;
     this.camPos = new THREE.Vector3(0, 4, 30); this.camLook = new THREE.Vector3(0, 2, 0);
     this.tags = [];
@@ -262,17 +259,12 @@ class Game {
       mesh.castShadow = true; world.add(mesh); t = { owner: f, mesh, t: 0 }; this.tendrils.push(t);
     }
     const hx = f.x + f.facing * f.w * 0.45, hy = f.y + f.h * 0.62;
-    f.specialAccent('cast', hx, hy);
     const dx = ax - hx, dy = ay - hy, L = Math.max(0.05, Math.hypot(dx, dy));
     const m = t.mesh; m.visible = true; m.position.set((ax + hx) / 2, (ay + hy) / 2, 0); m.scale.set(1, L, 1); m.rotation.set(0, 0, Math.atan2(dy, dx) - Math.PI / 2);
     t.t = 2;
   }
-  sfx(n, k) { if (!this.attract) sound.sfx(n, k); }
-  shake(a) {
-    if (this.reducedMotion) return;
-    if (this.shakeAmt < 0.02) this.shakeTime = 0;
-    this.shakeAmt = Math.max(this.shakeAmt, a);
-  }
+  sfx(n, k) { sound.sfx(n, k); }
+  shake(a) { if (!this.reducedMotion) this.shakeAmt = Math.max(this.shakeAmt, a); }
   hitstop(n) { this.hitstopT = Math.max(this.hitstopT, n); }
   getStage(id) {
     if (!this.stages[id]) { const s = buildStage(world, id); s.fog = world.fog; s.key.castShadow = true; this.stages[id] = s; world.remove(s.group); }
@@ -302,7 +294,7 @@ class Game {
       const f = new Fighter(this, i, p.char, p.cpu, p.level, p.cos || {});
       if (p.boss) { f.boss = true; f.baseSize = f.size = 1.7; }
       const [sx, sy] = st.spawns[i];
-      f.reset(sx, sy + 0.5, sx > 0 ? -1 : 1);
+      f.reset(sx, sy + 0.5, sx > 0 ? -1 : 1); f.anim.faceVis = f.facing;
       f.stocks = this.attract || cfg.time || cfg.training ? 99 : (p.cpu && cfg.cpuStocks ? cfg.cpuStocks : (cfg.stocks || 3)); f.maxStocks = f.stocks; f.score = 0; f.itemsTaken = 0; f.maxCombo = 0;
       if (!this.attract) { f.entrance = 16 + i * 12; f.rig.root.visible = false; }
       world.add(f.rig.root);
@@ -316,7 +308,7 @@ class Game {
       return shadow;
     });
     if (!this.attract) for (const f of this.fighters) { const t = makeTag(f.cpu ? 'CPU' : 'P1', f.color, !f.cpu); world.add(t); this.tags.push(t); }
-    this.fx.clear(); this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.shakeTime = 0; this.punch = 0; this.timeScale = 1; this.paused = false;
+    this.fx.clear(); this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.punch = 0; this.timeScale = 1; this.paused = false;
     this.phase = this.attract ? 'fight' : 'countdown'; this.phaseT = 0;
     this.frameCamera(0, true);
     if (!this.attract) buildHud(this.fighters);
@@ -348,7 +340,7 @@ class Game {
     const speed = Math.hypot(res.kx, res.ky);
     const dir = speed > 0.01 ? [res.kx / speed, res.ky / speed] : null;
     this.fx.hitSpark(x, y, res.dmg + res.spd * 0.28, att ? att.c.fx[0] : '#fff', dir);
-    this.sfx(heavy ? 'hitHeavy' : 'hitLight', clamp((res.spd - 5) / 24, 0.08, 1));
+    sound.sfx(heavy ? 'hitHeavy' : 'hitLight', clamp((res.spd - 5) / 24, 0.08, 1));
     if (heavy) this.shake(Math.min(0.85, res.spd * 0.022));
     if (launch && !this.reducedMotion) this.punch = 0.7;
   }
@@ -368,7 +360,7 @@ class Game {
     if (f.lastHitter && this.frame - f.lastHitT < 600) { f.lastHitter.kos++; f.lastHitter.score++; } f.score--;
     if (this.cfg.training || this.cfg.time) f.stocks = 99;
     f.state = 'dead'; f.stateT = 0; f.respawnT = 90; f.rig.root.visible = false; f.vx = f.vy = f.kbx = f.kby = 0;
-    this.sfx('ko'); this.shake(1.25);
+    sound.sfx('ko'); this.shake(1.25);
     if (!this.reducedMotion && !this.attract) flash(0.17);
     if (!this.attract) {
       updateHud(true);
@@ -443,9 +435,6 @@ class Game {
     }
     if (opts) Object.assign(p, opts);
     p.owner = owner; p.type = type; p.mesh.visible = true; p.mesh.rotation.set(0, 0, 0); p.mesh.position.set(p.x, p.y, 0);
-    p.prevX = p.x; p.prevY = p.y; p.prevRY = p.ry = 0;
-    p.prevRZ = p.rz = p.aim ? Math.atan2(p.vy, p.vx) : 0;
-    if (type !== 'bomb') owner.specialAccent('cast', p.x, p.y, p.r * 1.4);
     this.projectiles.push(p);
   }
   entranceFx(f) {
@@ -469,11 +458,10 @@ class Game {
       if (res && res !== 'shield') this.onHitFx(owner, res, cx, cy);
     }
     this.fx.explosion ? this.fx.explosion(x, y, r, small) : this.fx.burst(x, y, 0.4, '#ffb040', 50, 12, 0.7, 0.5);
-    this.sfx(small ? 'heavy' : 'boom'); this.shake(small ? 0.5 : 1.2); if (!small && !this.reducedMotion) flash(0.2);
+    sound.sfx(small ? 'heavy' : 'boom'); this.shake(small ? 0.5 : 1.2); if (!small && !this.reducedMotion) flash(0.2);
   }
   webLine(f, ax, ay) {
     const hx = f.x + f.facing * 0.3, hy = f.y + f.h * 0.95;
-    f.specialAccent('cast', hx, hy);
     const dx = ax - hx, dy = ay - hy, L = Math.hypot(dx, dy);
     const m = this.webMesh; m.visible = true; m.position.set((ax + hx) / 2, (ay + hy) / 2, 0); m.scale.set(1, L, 1); m.rotation.set(0, 0, Math.atan2(dy, dx) - Math.PI / 2);
     this.webT = 2;
@@ -490,7 +478,7 @@ class Game {
     d.mesh.visible = true; d.mesh.scale.set(hw, 1, 0.55); d.mesh.position.set(d.x, d.y + 0.03, 0);
     this.puddles.push(d);
     this.fx.burst(p.x, best.y + 0.15, 0.2, '#ff6fd8', 10, 4, 0.45, 0.26, { up: 2, grav: 2 });
-    this.sfx('splat');
+    sound.sfx('splat');
   }
   updatePuddles() {
     for (let i = this.puddles.length - 1; i >= 0; i--) {
@@ -533,8 +521,6 @@ class Game {
   }
   step() {
     this.frame++;
-    for (const f of this.fighters) f.captureRenderState();
-    for (const p of this.projectiles) { p.prevX = p.x; p.prevY = p.y; p.prevRZ = p.rz; p.prevRY = p.ry; }
     if (this.hitstopT > 0) { this.hitstopT--; return; }
     this.t += DT; this.phaseT++;
     this.stage.update(this.t, DT);
@@ -555,11 +541,9 @@ class Game {
       const p = this.projectiles[i];
       p.vy -= p.grav * DT; p.x += p.vx * DT; p.y += p.vy * DT; p.life--;
       if (p.hop) p.y = p.baseY + Math.abs(Math.sin(p.life * 0.32)) * 0.55;
-      if (p.hop) p.rz = Math.sin(p.life * 0.64) * 0.25 * Math.sign(p.vx);
-      else if (p.aim) {
-        const d = Math.atan2(p.vy, p.vx) - p.rz;
-        p.rz += Math.atan2(Math.sin(d), Math.cos(d));
-      } else { p.rz += p.spin * DT; p.ry += p.spin * 0.3 * DT; }
+      p.mesh.position.set(p.x, p.y, 0);
+      if (p.hop) p.mesh.rotation.set(0, 0, Math.sin(p.life * 0.64) * 0.25 * Math.sign(p.vx));
+      else if (p.aim) p.mesh.rotation.set(0, 0, Math.atan2(p.vy, p.vx)); else { p.mesh.rotation.z += p.spin * DT; p.mesh.rotation.y += p.spin * 0.3 * DT; }
       if (this.frame % 2 === 0) this.fx.trail(p.x, p.y, p.color, p.glowTrail ? 0.5 : 0.35);
       let dead = p.life <= 0;
       if (p.bounce && p.vy < 0) {
@@ -584,7 +568,7 @@ class Game {
       if (dead) {
         if (p.puddle) this.spawnPuddle(p);
         if (p.explode) this.explode(p.x, p.y, p.owner, p.hb, p.explode, true);
-        else { this.fx.burst(p.x, p.y, 0.2, p.breakColor, 14, 6, 0.5, 0.3, { grav: 2 }); if (p.type === 'block') this.sfx('break'); }
+        else { this.fx.burst(p.x, p.y, 0.2, p.breakColor, 14, 6, 0.5, 0.3, { grav: 2 }); if (p.type === 'block') sound.sfx('break'); }
         this.release(p); this.projectiles.splice(i, 1);
       }
     }
@@ -623,7 +607,7 @@ class Game {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (const f of this.fighters) {
       if (f.state === 'dead') continue;
-      const fx = clamp(f.renderX, -b.x + 4, b.x - 4), fy = clamp(f.renderY, b.bottom + 3, b.top - 3);
+      const fx = clamp(f.x, -b.x + 4, b.x - 4), fy = clamp(f.y, b.bottom + 3, b.top - 3);
       x0 = Math.min(x0, fx - 2); x1 = Math.max(x1, fx + 2); y0 = Math.min(y0, fy - 1.4); y1 = Math.max(y1, fy + f.h + 1.6);
     }
     if (x0 > x1) { x0 = -8; x1 = 8; y0 = -2; y1 = 6; }
@@ -641,26 +625,24 @@ class Game {
     this.punch = Math.max(0, this.punch - dt * 3);
     const s = this.reducedMotion ? 0 : this.shakeAmt;
     this.shakeAmt *= Math.exp(-dt * 12);
-    this.shakeTime += dt;
-    camera.position.set(this.camPos.x + Math.sin(this.shakeTime * 39) * s * 0.19, this.camPos.y + Math.sin(this.shakeTime * 51) * s * 0.12, this.camPos.z);
+    camera.position.set(this.camPos.x + (Math.random() - 0.5) * s * 0.46, this.camPos.y + (Math.random() - 0.5) * s * 0.38, this.camPos.z);
     camera.lookAt(this.camLook.x, this.camLook.y, 0);
-    camera.rotation.z += Math.sin(this.shakeTime * 32) * s * 0.0016;
+    camera.rotation.z += (Math.random() - 0.5) * s * 0.004;
   }
   updateContactShadows() {
     this.fighters.forEach((f, i) => {
       const shadow = this.contactShadows[i];
       shadow.visible = false;
       if (f.dead || f.entrance > 0 || f.state === 'respawn') return;
-      const x = f.renderX, y = f.renderY;
       let surface = null;
       for (const p of this.stage.plats) {
-        if (x > p.x0 && x < p.x1 && y >= p.y - 0.045 && (!surface || p.y > surface.y)) surface = p;
+        if (f.x > p.x0 && f.x < p.x1 && f.y >= p.y - 0.045 && (!surface || p.y > surface.y)) surface = p;
       }
       if (!surface) return;
-      const height = Math.max(0, y - surface.y);
-      const spread = Math.min(f.w * 0.72 + height * 0.11, x - surface.x0, surface.x1 - x);
+      const height = Math.max(0, f.y - surface.y);
+      const spread = Math.min(f.w * 0.72 + height * 0.11, f.x - surface.x0, surface.x1 - f.x);
       if (height >= 4.5 || spread < 0.08) return;
-      shadow.visible = true; shadow.position.set(x, surface.y + 0.028, 0);
+      shadow.visible = true; shadow.position.set(f.x, surface.y + 0.028, 0);
       shadow.scale.set(spread * 2, 1, f.w * 1.28 + height * 0.18);
       shadow.material.opacity = (quality === 'low' ? 0.76 : 0.5) * (1 - height / 4.5);
     });
@@ -849,7 +831,7 @@ function updateFightEdges(now) {
     const { edge } = hudEls[i];
     const ko = f.koEdge?.until > now ? f.koEdge : null;
     if (!ko && (f.dead || f.entrance > 0)) { edge.hidden = true; return; }
-    const p = edgeProjection.set(ko ? ko.x : f.renderX, ko ? ko.y : f.renderY + f.h * 0.5, 0).project(camera);
+    const p = edgeProjection.set(ko ? ko.x : f.x, ko ? ko.y : f.y + f.h * 0.5, 0).project(camera);
     if (!ko && Math.abs(p.x) < 0.99 && Math.abs(p.y) < 0.99) { edge.hidden = true; return; }
     const side = ko?.side || (Math.abs(p.x) >= Math.abs(p.y) ? (p.x < 0 ? 'left' : 'right') : (p.y > 0 ? 'top' : 'bottom'));
     let x = clamp((p.x + 1) * w / 2, padX, w - padX);
@@ -897,8 +879,7 @@ if (+params.get('rivals')) PD().rules.nRivals = clamp(+params.get('rivals'), 1, 
 const LEVELS = ['easy', 'normal', 'hard'];
 function applySettings() {
   const s = PD().settings;
-  sound.setEffects(s.sound); sound.setMusic(s.music);
-  $('#pSnd').textContent = 'SOUND FX: ' + (s.sound ? 'ON' : 'OFF');
+  sound.setMuted(!s.sound); sound.setMusic(s.music);
   input.haptics = s.haptics; game && (game.haptics = s.haptics);
   if (game) game.reducedMotion = s.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!params.has('q')) {
@@ -1196,16 +1177,7 @@ function goSettings() {
     seg.querySelectorAll('button').forEach(b => {
       if (!b.querySelector('span')) b.innerHTML = `<span>${b.textContent}</span>`;
       b.classList.toggle('on', String(S[k]) === b.dataset.v);
-      b.onclick = () => {
-        let v = b.dataset.v;
-        if (v === 'true' || v === 'false') v = v === 'true'; else if (!isNaN(+v)) v = +v;
-        S[k] = v; profile.save(); applySettings();
-        if (k === 'sound' || k === 'music') {
-          $('#audioStatus').textContent = '';
-          unlockAudio();
-        }
-        sound.sfx('move'); goSettings();
-      };
+      b.onclick = () => { let v = b.dataset.v; if (v === 'true' || v === 'false') v = v === 'true'; else if (!isNaN(+v)) v = +v; S[k] = v; profile.save(); applySettings(); sound.sfx('move'); goSettings(); };
     });
   });
   $('#setReset').onclick = () => { if (!$('#setReset').dataset.arm) { $('#setReset').dataset.arm = 1; $('#setReset').textContent = 'TAP AGAIN TO CONFIRM'; return; } profile.reset(); delete $('#setReset').dataset.arm; $('#setReset').textContent = 'RESET PROGRESS'; sel.char = 'blockjack'; buildSelect(); applySettings(); toastSel('PROGRESS RESET'); goSettings(); };
@@ -1231,6 +1203,7 @@ function goBack() {
   else goMenu();
 }
 function startFight(cfg) {
+  if (!navigator.userActivation || navigator.userActivation.hasBeenActive) sound.init();
   const R = PD().rules;
   if (!cfg) {
     const training = sel.mode === 'training';
@@ -1242,9 +1215,9 @@ function startFight(cfg) {
       players: [{ char: sel.char, cpu: false, cos: profile.cos(sel.char) }, ...rivals.map(id => ({ char: id, cpu: true, level: training ? 'easy' : R.level, cos: Math.random() < 0.35 ? { skin: ['shadow', 'gold', 'frost', 'crimson', 'neon'][Math.floor(Math.random() * 5)], hat: Object.keys(HATS)[Math.floor(Math.random() * 9)] } : {} }))] };
     PD().last.stage = sel.stage; profile.save();
   }
-  sound.sfx('select');
+  sound.sfx('go');
   mode = 'fight'; showScreen('hud');
-  game.startMatch(cfg); input.clear(); acc = 0;
+  game.startMatch(cfg); input.clear();
   $('#trainPanel').classList.toggle('on', !!cfg.training);
   $('#timer').classList.toggle('on', !!cfg.time);
   sound.music(null);
@@ -1327,15 +1300,7 @@ $('#pResume').onclick = () => pause(false);
 $('#pRestart').onclick = () => { game.paused = false; startFight(game.cfg); };
 $('#pQuit').onclick = () => { game.paused = false; if (game.cfg.classic) { classic = null; goMenu(); } else goSelect(); };
 $('#pGfx').onclick = () => { const order = ['auto', 'low', 'medium', 'high']; const S = PD().settings; S.quality = order[(order.indexOf(S.quality) + 1) % 4]; profile.save(); applySettings(); $('#pGfx').textContent = 'GRAPHICS: ' + S.quality.toUpperCase(); };
-$('#pSnd').onclick = () => { const S = PD().settings; S.sound = !S.sound; profile.save(); applySettings(); unlockAudio(); };
-$('#audioTest').onclick = async () => {
-  const status = $('#audioStatus');
-  if (!PD().settings.sound) { status.textContent = 'Turn on Sound FX to test.'; return; }
-  const timeout = new Promise(resolve => setTimeout(() => resolve(false), 1250));
-  const running = await Promise.race([sound.unlock(), timeout]);
-  if (running) sound.sfx('hitHeavy', 0.55);
-  status.textContent = running ? 'Test sound played.' : 'Audio is blocked. Tap Test Sound again.';
-};
+$('#pSnd').onclick = () => { const S = PD().settings; S.sound = !S.sound; profile.save(); applySettings(); $('#pSnd').textContent = 'SOUND: ' + (S.sound ? 'ON' : 'OFF'); };
 $('#rAgain').onclick = () => { if (game.cfg.classic) { if (classic) goLadder(); else goMenu(); } else startFight(game.cfg); };
 $('#rSelect').onclick = () => { if (game.cfg.classic) { classic = null; goMenu(); } else goSelect(); };
 $('#rTitle').onclick = () => { classic = null; goMenu(); };
@@ -1347,15 +1312,10 @@ function requestFS() {
   try { const p = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (_) {}
   try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (_) {}
 }
-function unlockAudio(event) {
-  if (event && (!event.isTrusted || event.repeat)) return;
-  if (mode !== 'loading' && (sound.effectsOn || sound.musicOn) && sound.ctx?.state !== 'running') void sound.unlock();
-}
-for (const event of ['pointerup', 'click', 'keydown']) document.addEventListener(event, unlockAudio, true);
-$('#title').addEventListener('click', () => { if (mode !== 'title') return; sound.sfx('select'); if (isTouch) requestFS(); goMenu(); });
+$('#title').addEventListener('pointerdown', () => { if (mode !== 'title') return; sound.init(); applySettings(); sound.sfx('select'); if (isTouch) requestFS(); goMenu(); });
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
-  if (mode === 'title' && (k === 'enter' || k === ' ' || k === 'j')) { sound.sfx('select'); goMenu(); }
+  if (mode === 'title' && (k === 'enter' || k === ' ' || k === 'j')) { sound.init(); applySettings(); sound.sfx('select'); goMenu(); }
   else if (mode === 'select') {
     if (k === 'enter') $('#selNext').click();
     if (k === 'arrowright' || k === 'arrowleft') { const un = CHAR_ORDER.filter(id => profile.isUnlocked(id)); const i = un.indexOf(sel.char); sel.char = un[(i + (k === 'arrowright' ? 1 : un.length - 1)) % un.length]; sound.sfx('select'); refreshSelect(true); }
@@ -1378,20 +1338,13 @@ function loop(now) {
     if (!game.paused) {
       acc += dt * game.timeScale; let n = 0;
       while (acc >= DT && n < 5) { game.step(); acc -= DT; n++; }
-      if (n === 5 && acc >= DT) acc %= DT;
+      if (n === 5) acc = 0;
     }
     const sdt = game.paused ? 0 : dt * game.timeScale;
-    const stopped = game.hitstopT > 0 || game.paused;
-    const alpha = stopped ? 1 : clamp(acc / DT, 0, 1);
-    const visualTime = Math.max(0, game.t - (1 - alpha) * DT);
-    for (const f of game.fighters) f.animate(stopped ? 0 : sdt, visualTime, alpha);
-    for (const p of game.projectiles) {
-      p.mesh.position.set(lerp(p.prevX, p.x, alpha), lerp(p.prevY, p.y, alpha), 0);
-      p.mesh.rotation.set(0, lerp(p.prevRY, p.ry, alpha), lerp(p.prevRZ, p.rz, alpha));
-    }
     game.frameCamera(dt, false);
+    for (const f of game.fighters) f.animate(sdt, time);
     game.updateContactShadows();
-    game.tags.forEach((t, i) => { const f = game.fighters[i]; t.visible = !f.dead && f.entrance <= 0 && game.phase !== 'gameset'; const s = camera.position.z * (f.cpu ? 0.049 : 0.06); t.scale.set(s, s * 0.625, 1); t.position.set(f.renderX, f.renderY + f.h + 0.35, 0.5); });
+    game.tags.forEach((t, i) => { const f = game.fighters[i]; t.visible = !f.dead && f.entrance <= 0 && game.phase !== 'gameset'; const s = camera.position.z * (f.cpu ? 0.049 : 0.06); t.scale.set(s, s * 0.625, 1); t.position.set(f.x, f.y + f.h + 0.35, 0.5); });
     if (mode === 'fight') updateFightEdges(now);
     if (!game.paused) { game.fx.update(sdt); game.ambient(sdt); }
     updateHud(false);
@@ -1399,7 +1352,7 @@ function loop(now) {
     if (mode === 'fight' && !game.paused && autoQ) {
       if (perf.grace > 0) perf.grace -= dt; else {
         perf.acc += dt; perf.n++;
-        if (perf.acc > 1.7) { const avg = perf.acc / perf.n; if (avg > 1 / 48 && quality !== 'low') { quality = QLIST[QLIST.indexOf(quality) - 1]; buildComposer(); toast('GRAPHICS SET TO ' + quality.toUpperCase() + ' FOR SMOOTHER PLAY'); perf.grace = 2; } perf.acc = 0; perf.n = 0; }
+        if (perf.acc > 3) { const avg = perf.acc / perf.n; if (avg > 1 / 42 && quality !== 'low') { quality = QLIST[QLIST.indexOf(quality) - 1]; buildComposer(); toast('GRAPHICS SET TO ' + quality.toUpperCase() + ' FOR SMOOTHER PLAY'); perf.grace = 2; } perf.acc = 0; perf.n = 0; }
       }
     }
   } else if (mode === 'select' || mode === 'results' || mode === 'locker') {
@@ -1407,7 +1360,7 @@ function loop(now) {
       const p = showPuppet;
       p.anim.t += dt; p.demoT = (p.demoT || 0) + dt;
       if (mode === 'select' && p.state === 'idle' && p.demoT > 0.35 && !p.demoDone && !p.victory) { p.demoDone = true; p.moveKey = 'ftilt'; p.move = p.moves.ftilt; p.state = 'attack'; p.stateT = 0; }
-      if (p.state === 'attack') { p.stateT += dt / DT; if (p.stateT >= p.move.t) { p.state = 'idle'; p.stateT = 0; } }
+      if (p.state === 'attack') { p.stateT++; if (p.stateT >= p.move.t) { p.state = 'idle'; p.stateT = 0; } }
       p.animate(dt, time);
       showStuff.ped.rotation.y += dt * 0.3;
       showStuff.beam.material.opacity = mode === 'locker' ? 0.07 : 0.25; showStuff.fill.intensity = mode === 'locker' ? 1.8 : 0;

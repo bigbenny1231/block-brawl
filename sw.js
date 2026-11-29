@@ -1,16 +1,63 @@
-// Block Brawl service worker: network-first, falls back to cache when offline.
 const CACHE = 'bb-v11';
-self.addEventListener('install', e => self.skipWaiting());
+const PREVIOUS_CACHE = 'bb-v10';
+const scope = new URL(self.registration.scope);
+const shell = new URL('index.html', scope).href;
+const entry = 'js/v11/main.js';
+const assets = [
+  'index.html', 'css/style.css?v=9', 'manifest.json',
+  entry, 'js/v11/audio.js', 'js/v11/combat-motion.js', 'js/v11/fighter.js', 'js/v11/fx.js',
+  'js/v11/roster-moves.js', 'js/v11/shell-kings.js', 'js/v11/specials.js',
+  'js/ai.js', 'js/cartoon-fighters.js', 'js/characters.js', 'js/demon-hunters.js', 'js/input.js',
+  'js/items.js', 'js/profile.js', 'js/roster-moves.js', 'js/shell-kings.js', 'js/stages.js',
+  'js/stages2.js', 'js/workshop-fighters.js',
+  'lib/three.module.min.js', 'lib/addons/environments/RoomEnvironment.js',
+  'lib/addons/postprocessing/EffectComposer.js', 'lib/addons/postprocessing/MaskPass.js',
+  'lib/addons/postprocessing/OutputPass.js', 'lib/addons/postprocessing/Pass.js',
+  'lib/addons/postprocessing/RenderPass.js', 'lib/addons/postprocessing/ShaderPass.js',
+  'lib/addons/postprocessing/UnrealBloomPass.js', 'lib/addons/shaders/CopyShader.js',
+  'lib/addons/shaders/LuminosityHighPassShader.js', 'lib/addons/shaders/OutputShader.js',
+];
+
+self.addEventListener('install', e => e.waitUntil((async () => {
+  // Leave the previous worker active until the new shell and every module are available.
+  const cache = await caches.open(CACHE);
+  try {
+    await cache.addAll(assets.map(path => new Request(new URL(path, scope), { cache: 'reload' })));
+    const html = await (await cache.match(shell)).text();
+    if (!html.includes(`src="${entry}"`)) throw new Error('The new game page is not available yet.');
+  } catch (error) {
+    await caches.delete(CACHE);
+    throw error;
+  }
+  await self.skipWaiting();
+})()));
+
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('bb-v') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys
+    .filter(k => k.startsWith('bb-v') && k !== CACHE && k !== PREVIOUS_CACHE)
+    .map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(req, { cache: 'no-cache' }).then(r => {
-      if (r && r.ok) { const c = r.clone(); caches.open(CACHE).then(k => k.put(req, c)).catch(() => {}); }
-      return r;
-    }).catch(() => caches.match(req).then(m => m || Response.error()))
-  );
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== scope.origin) return;
+  e.respondWith(respond(req, url));
 });
+
+async function respond(req, url) {
+  const cache = await caches.open(CACHE);
+  const navigation = req.mode === 'navigate';
+  if (!navigation) {
+    const cached = await cache.match(req);
+    if (cached) return cached;
+  }
+  try {
+    return await fetch(req, { cache: 'no-cache' });
+  } catch (_) {
+    if (navigation && (url.pathname === scope.pathname || url.pathname === new URL(shell).pathname)) {
+      return await cache.match(shell) || Response.error();
+    }
+    return await caches.match(req, { cacheName: PREVIOUS_CACHE }) || Response.error();
+  }
+}

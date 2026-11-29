@@ -129,34 +129,25 @@ function recoverySpecial(ft, f, X, m) {
   if (f >= m.end) ft.toHelpless();
 }
 
-function easeBetween(frame, from, to) {
-  const t = Math.max(0, Math.min(1, (frame - from) / Math.max(1, to - from)));
-  return t * t * (3 - 2 * t);
-}
-
 function specialPose(P, f, up, move) {
-  const prepare = easeBetween(f, 0, move.start * 0.58);
-  const release = easeBetween(f, Math.max(0, move.start - 3), move.start);
-  const hold = 1 - easeBetween(f, move.end - 7, move.end);
-  const wind = prepare * (1 - release), action = release * hold;
   if (up) {
-    P.crouch = wind * 0.52;
-    P.aRx = wind * 0.42 - action * (move.jet ? 0.65 : 2.95);
-    P.aLx = wind * 0.34 - action * (move.jet ? 0.65 : 1.38);
-    P.lLx = action * (move.jet ? 0.18 : -0.48);
-    P.lRx = action * (move.jet ? 0.18 : 0.34);
-    if (move.spin) P.spinY = Math.PI * 2 * easeBetween(f, move.start, move.start + 17);
+    P.crouch = f < move.start ? 0.52 : 0;
+    P.aRx = f < move.start ? 0.42 : -2.95;
+    P.aLx = f < move.start ? 0.34 : -1.38;
+    P.lLx = -0.48;
+    P.lRx = 0.34;
+    if (move.jet) { P.aRx = -0.65; P.aLx = -0.65; P.lLx = 0.18; P.lRx = 0.18; }
+    if (move.spin && f >= move.start) P.spinY = Math.PI * 2 * Math.min(1, (f - move.start) / 17);
     return;
   }
-  const swing = move.kind === 'strike', dash = move.kind === 'dash', burst = move.kind === 'burst';
-  P.aRx = wind * (swing ? -2.05 : -0.65) + action * (move.armAim ?? (dash ? 0.32 : -1.55));
-  P.aLx = burst ? P.aRx : -0.4 * (wind + action);
-  P.aLz = (wind + action) * (burst ? 0.6 : 0.18);
-  P.hy = wind * (swing ? 0.58 : 0.27) - action * (swing ? 0.58 : 0.30);
-  P.hx = action * (dash ? 0.58 : burst ? 0.35 : 0.18) - wind * 0.12;
-  P.crouch = wind * 0.34 + (move.y < 0.3 ? action * 0.30 : 0);
-  P.lLx = action * (dash ? -0.72 : -0.26); P.lRx = action * (dash ? 0.56 : 0.22);
-  if (swing) P.aRz = -wind * 0.65 + action * 0.75;
+  const charging = f < move.start;
+  P.aRx = charging ? -0.65 : (move.armAim ?? -1.55);
+  P.aLx = move.kind === 'burst' ? P.aRx : -0.40;
+  P.aLz = move.kind === 'burst' ? 0.6 : 0.18;
+  P.hy = charging ? 0.27 : -0.3;
+  P.hx = move.kind === 'dash' && !charging ? 0.58 : 0.12;
+  P.crouch = charging || move.y < 0.3 ? 0.26 : 0;
+  if (move.kind === 'strike') P.aRz = charging ? -0.65 : 0.75;
 }
 
 export function registerRosterMoves(handlers, poses, victory, victoryPoses) {

@@ -53,7 +53,7 @@ export class FX {
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('acolor', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    this.geo = g; g.setDrawRange(0, 0);
+    this.geo = g;
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       uniforms: { scale: { value: 400 } },
@@ -72,7 +72,7 @@ export class FX {
     sg.setAttribute('position', new THREE.BufferAttribute(this.sp, 3).setUsage(THREE.DynamicDrawUsage));
     sg.setAttribute('acolor', new THREE.BufferAttribute(this.sc, 4).setUsage(THREE.DynamicDrawUsage));
     sg.setAttribute('size', new THREE.BufferAttribute(this.ss, 1).setUsage(THREE.DynamicDrawUsage));
-    this.sgeo = sg; this.scur = 0; this.smokeLimit = 0; sg.setDrawRange(0, 0);
+    this.sgeo = sg; this.scur = 0;
     this.smat = this.mat.clone(); this.smat.blending = THREE.NormalBlending; this.smat.uniforms = this.mat.uniforms;
     this.smat.fragmentShader = `varying vec4 vC; void main(){ vec2 d = gl_PointCoord-0.5; float r = length(d); float a = smoothstep(0.5, 0.15, r); gl_FragColor = vec4(vC.rgb, vC.a*a*0.55); }`;
     this.smoke = new THREE.Points(sg, this.smat); this.smoke.frustumCulled = false; this.smoke.renderOrder = 4; scene.add(this.smoke);
@@ -111,7 +111,6 @@ export class FX {
   setScale(px) { this.mat.uniforms.scale.value = px; }
   spawn(x, y, z, vx, vy, vz, r, g, b, life, size, grav = 0, drag = 0.0, grow = 0) {
     const i = this.cursor; this.cursor = (this.cursor + 1) % MAX;
-    this.n = Math.max(this.n, i + 1);
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.base[i * 3] = r; this.base[i * 3 + 1] = g; this.base[i * 3 + 2] = b;
@@ -160,7 +159,6 @@ export class FX {
     const c = new THREE.Color(color);
     for (let i = 0; i < n; i++) {
       const d = (Math.random() - 0.5) * 2, j = this.scur; this.scur = (this.scur + 1) % this.SM;
-      this.smokeLimit = Math.max(this.smokeLimit, j + 1);
       this.sp[j * 3] = x + d * 0.4 * spread; this.sp[j * 3 + 1] = y + 0.15; this.sp[j * 3 + 2] = (Math.random() - 0.5) * 1.2 + 0.3;
       this.sv[j * 3] = d * 3 * spread; this.sv[j * 3 + 1] = Math.random() * 1.6; this.sv[j * 3 + 2] = (Math.random() - 0.5);
       this.sbase[j * 3] = c.r; this.sbase[j * 3 + 1] = c.g; this.sbase[j * 3 + 2] = c.b;
@@ -234,12 +232,11 @@ export class FX {
     this.ring(x, y, 0, 5.6, 0.42, color);
   }
   update(dt) {
-    let alive = 0, limit = 0, smokeLimit = 0;
+    let alive = 0;
     const p = this.pos, v = this.vel, col = this.col, sz = this.size;
-    for (let i = 0; i < this.n; i++) {
+    for (let i = 0; i < MAX; i++) {
       if (this.life[i] <= 0) { if (sz[i] !== 0) { sz[i] = 0; col[i * 4 + 3] = 0; } continue; }
       alive++;
-      limit = i + 1;
       this.life[i] -= dt;
       const k = Math.max(0, this.life[i] / this.max[i]);
       const dr = Math.max(0, 1 - this.drag[i] * dt);
@@ -249,19 +246,16 @@ export class FX {
       col[i * 4 + 3] = Math.min(1, k * 1.6);
       sz[i] = Math.max(0, this.s0[i] * (1 + this.grow[i] * (1 - k)));
     }
-    this.n = limit;
-    syncParticleBuffers(this.geo, limit);
-    for (let j = 0; j < this.smokeLimit; j++) {
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.acolor.needsUpdate = true; this.geo.attributes.size.needsUpdate = true;
+    for (let j = 0; j < this.SM; j++) {
       if (this.sl[j] <= 0) { if (this.ss[j] !== 0) { this.ss[j] = 0; this.sc[j * 4 + 3] = 0; } continue; }
-      smokeLimit = j + 1;
       this.sl[j] -= dt; const k = Math.max(0, this.sl[j] / this.sm[j]); const dr = Math.max(0, 1 - 3 * dt);
       this.sv[j * 3] *= dr; this.sv[j * 3 + 1] = this.sv[j * 3 + 1] * dr + dt * 0.6; this.sv[j * 3 + 2] *= dr;
       for (let a = 0; a < 3; a++) this.sp[j * 3 + a] += this.sv[j * 3 + a] * dt;
       this.sc[j * 4] = this.sbase[j * 3]; this.sc[j * 4 + 1] = this.sbase[j * 3 + 1]; this.sc[j * 4 + 2] = this.sbase[j * 3 + 2]; this.sc[j * 4 + 3] = k;
       this.ss[j] = this.s0s[j] * (1 + 1.5 * (1 - k));
     }
-    this.smokeLimit = smokeLimit;
-    syncParticleBuffers(this.sgeo, smokeLimit);
+    this.sgeo.attributes.position.needsUpdate = true; this.sgeo.attributes.acolor.needsUpdate = true; this.sgeo.attributes.size.needsUpdate = true;
     for (const r of this.rings) {
       if (!r.active) continue; r.t += dt; const k = r.t / r.d;
       if (k >= 1) { r.active = false; r.m.visible = false; continue; }
@@ -289,25 +283,7 @@ export class FX {
     }
     return alive;
   }
-  clear() {
-    this.life.fill(0); this.sl.fill(0);
-    this.n = this.smokeLimit = this.cursor = this.scur = 0;
-    this.geo.setDrawRange(0, 0); this.sgeo.setDrawRange(0, 0);
-    for (const r of this.rings) { r.active = false; r.m.visible = false; }
-    for (const f of this.flashes) { f.active = false; f.s.visible = false; }
-    for (const b of this.beams) { b.active = false; b.m.visible = false; }
-    for (const a of this.accents) a.mesh.visible = false;
-  }
-}
-
-function syncParticleBuffers(geometry, count) {
-  geometry.setDrawRange(0, count);
-  if (!count) return;
-  for (const attr of Object.values(geometry.attributes)) {
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, count * attr.itemSize);
-    attr.needsUpdate = true;
-  }
+  clear() { this.life.fill(0); this.sl.fill(0); for (const r of this.rings) { r.active = false; r.m.visible = false; } for (const f of this.flashes) { f.active = false; f.s.visible = false; } for (const b of this.beams) { b.active = false; b.m.visible = false; } for (const a of this.accents) a.mesh.visible = false; }
 }
 
 function makeStarTex() {

@@ -1,78 +1,47 @@
 // Block Brawl - WebAudio synthesized SFX + music (no external assets)
 export class Sound {
-  constructor() {
-    this.ctx = null; this.effectsOn = true; this.musicOn = true;
-    this.musicMode = null; this.step = 0; this.nextTime = 0; this.timer = null;
-  }
-  async unlock() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    try {
-      if (!this.ctx || this.ctx.state === 'closed') {
-        clearInterval(this.timer); this.timer = null;
-        this.init(AC);
-      }
-      if (this.ctx.state !== 'running') await this.ctx.resume();
-      return this.ctx.state === 'running';
-    } catch (_) {
-      return false;
-    }
-  }
-  init(AC) {
+  constructor() { this.ctx = null; this.muted = false; this.musicMode = null; this.step = 0; this.nextTime = 0; this.timer = null; }
+  init() {
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const ctx = this.ctx = new AC();
     this.master = ctx.createGain(); this.master.gain.value = 0.8;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
     this.master.connect(comp); comp.connect(ctx.destination);
-    this.sfxG = ctx.createGain(); this.sfxG.connect(this.master);
-    this.musG = ctx.createGain(); this.musG.connect(this.master);
+    this.sfxG = ctx.createGain(); this.sfxG.gain.value = 0.9; this.sfxG.connect(this.master);
+    this.musG = ctx.createGain(); this.musG.gain.value = this.musicOn === false ? 0 : 0.32; this.musG.connect(this.master);
     // reverb send
     this.verb = ctx.createConvolver();
     const len = ctx.sampleRate * 1.8, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
     this.verb.buffer = ir; this.verbG = ctx.createGain(); this.verbG.gain.value = 0.35; this.verb.connect(this.verbG); this.verbG.connect(this.master);
-    this.sfxSend = ctx.createGain(); this.sfxSend.connect(this.verb);
-    this.musicSend = ctx.createGain(); this.musicSend.connect(this.verb);
     const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.noiseBuf = nb;
-    this.setEffects(this.effectsOn);
-    this.setMusic(this.musicOn);
+    if (this.musicMode) { const m = this.musicMode; this.musicMode = null; this.music(m); }
   }
-  setMusic(on) {
-    const changed = this.musicOn !== on;
-    this.musicOn = on;
-    if (!this.musG) return;
-    this.musG.gain.value = this.musicSend.gain.value = on ? 0.32 : 0;
-    if (changed || (on && this.musicMode && !this.timer)) this.syncMusic();
-  }
-  setEffects(on) {
-    this.effectsOn = on;
-    if (this.sfxG) this.sfxG.gain.value = this.sfxSend.gain.value = on ? 0.9 : 0;
-  }
+  setMusic(on) { this.musicOn = on; if (this.musG) this.musG.gain.value = on ? 0.32 : 0; }
+  setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.8; }
   get t() { return this.ctx.currentTime; }
   tone(type, f0, f1, dur, vol, when = 0, dest = null, verb = 0) {
     if (!this.ctx) return; const t = this.t + when; const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(dest || this.sfxG); if (verb) { const s = this.ctx.createGain(); s.gain.value = verb; g.connect(s); s.connect(dest === this.musG ? this.musicSend : this.sfxSend); }
+    o.connect(g); g.connect(dest || this.sfxG); if (verb) { const s = this.ctx.createGain(); s.gain.value = verb; g.connect(s); s.connect(this.verb); }
     o.start(t); o.stop(t + dur + 0.05);
   }
   noise(dur, vol, type, f0, f1, q = 1, when = 0, dest = null, verb = 0) {
     if (!this.ctx) return; const t = this.t + when; const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
     const f = this.ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
     const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(dest || this.sfxG); if (verb) { const sg = this.ctx.createGain(); sg.gain.value = verb; g.connect(sg); sg.connect(dest === this.musG ? this.musicSend : this.sfxSend); }
+    s.connect(f); f.connect(g); g.connect(dest || this.sfxG); if (verb) { const sg = this.ctx.createGain(); sg.gain.value = verb; g.connect(sg); sg.connect(this.verb); }
     s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
   }
   sfx(name, k = 1) {
-    if (this.ctx?.state !== 'running' || !this.effectsOn) return;
+    if (!this.ctx || this.muted) return;
     switch (name) {
       case 'jump': this.tone('sine', 260, 560, 0.12, 0.18); this.noise(0.08, 0.06, 'highpass', 3000, 6000); break;
       case 'djump': this.tone('triangle', 380, 900, 0.16, 0.16); this.noise(0.14, 0.1, 'bandpass', 1500, 5000, 2); break;
       case 'swing': this.noise(0.13, 0.22, 'bandpass', 700, 3200, 1.5); break;
-      case 'swingQuick': this.noise(0.075, 0.27, 'bandpass', 1650, 4100, 1.35); break;
-      case 'swingPower': this.noise(0.16, 0.32, 'bandpass', 520, 1650, 0.9); this.tone('sine', 115, 61, 0.10, 0.14); break;
-      case 'swingBlade': this.noise(0.11, 0.28, 'bandpass', 1600, 5200, 2); this.tone('triangle', 850, 510, 0.10, 0.065); break;
-      case 'swingArc': this.noise(0.10, 0.21, 'bandpass', 1000, 2950, 1.2); this.tone('sine', 580, 870, 0.10, 0.09); break;
       case 'heavy': this.noise(0.22, 0.32, 'bandpass', 380, 1800, 1.2); this.tone('sine', 120, 70, 0.15, 0.1); break;
       case 'hit':
       case 'hitLight':
@@ -145,18 +114,15 @@ export class Sound {
   music(mode) {
     if (this.musicMode === mode) return;
     this.musicMode = mode;
-    this.syncMusic();
-  }
-  syncMusic() {
+    if (!this.ctx) return;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (!this.ctx || !this.musicMode || !this.musicOn) return;
+    if (!mode) return;
     this.step = 0; this.nextTime = this.t + 0.08;
     this.timer = setInterval(() => this._sched(), 25);
   }
   _sched() {
-    if (this.ctx?.state !== 'running' || !this.musicOn) return;
-    this.nextTime = Math.max(this.nextTime, this.t + 0.005);
+    if (!this.ctx || this.muted) { if (this.ctx) this.nextTime = Math.max(this.nextTime, this.t); return; }
     const battle = this.musicMode === 'battle';
     const bpm = battle ? 140 : 100; const sp = 60 / bpm / 4;
     while (this.nextTime < this.t + 0.12) {
