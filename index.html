@@ -14,6 +14,7 @@
 
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/style.css?v=9">
+<link rel="stylesheet" href="css/v12-combat.css">
 <style>
 #bootErr{position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0b0816;color:#fff;font:600 15px/1.45 -apple-system,system-ui,Arial,sans-serif;text-align:center}
 #bootErr h2{font:italic 900 24px Arial Black,Arial,sans-serif;color:#ffb020;margin:0 0 10px}
@@ -204,6 +205,7 @@
   <button id="pauseBtn" aria-label="Pause"><i></i><i></i></button>
   <div id="timer"></div>
   <div id="combo"></div>
+  <div id="combatCue" aria-hidden="true"></div>
   <div id="trainPanel" class="glass"><div class="tp-row"><span>DUMMY</span><div class="seg" id="tpDummy"><button data-v="stand">STAND</button><button data-v="jump">JUMP</button><button data-v="cpu">FIGHT</button></div></div><div class="tp-row"><button class="chip-btn" id="tpItem">+ ITEM</button><button class="chip-btn" id="tpReset">RESET %</button></div></div>
   <div id="cards"></div>
   <div id="banner"></div>
@@ -255,7 +257,7 @@
 <div id="rotate"><div class="phone"></div><div>ROTATE YOUR PHONE</div><small>Block Brawl plays in landscape</small></div>
 
 <!-- Keep the previous entry and module URLs available while older pages are cached. -->
-<script type="module" src="js/v11/main.js" onerror="window.__bbFail&&window.__bbFail('Could not load the game','A game file failed to download. Check your connection and reload.')"></script>
+<script type="module" src="js/v12/main.js" onerror="window.__bbFail&&window.__bbFail('Could not load the game','A game file failed to download. Check your connection and reload.')"></script>
 <script>if("serviceWorker" in navigator){try{navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(function(){});}catch(e){}}</script>
 </body>
 </html>

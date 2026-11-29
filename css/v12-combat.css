@@ -1,0 +1,94 @@
+/* Fight overlays are layered over the arena; the menu and touch layouts share the base theme. */
+#hud {
+  --fight-light: #ffe0a9;
+}
+#hud[data-arena="nether"] { --fight-light: #ffc3a4; }
+#hud[data-arena="rooftops"] { --fight-light: #afdfff; }
+#hud[data-arena="loop"] { --fight-light: #d1ffd8; }
+#hud[data-arena="castle"] { --fight-light: #ffe5bb; }
+
+#hud .pc {
+  isolation:isolate;
+  background:linear-gradient(155deg,#20213bea 1%,#101324f4 47%,#080a13fa 85%);
+  border:1px solid #ffffff36;
+  border-bottom:2px solid var(--pc);
+  border-radius:6px;
+  box-shadow:0 4px 15px #050611be;
+}
+#hud .pc.player {
+  border-color:#f9e5c890;
+  border-bottom-color:var(--pc);
+  box-shadow:0 0 11px #fff0c425,0 5px 16px #050611cc;
+}
+#hud .pc::after {
+  content:"";
+  position:absolute;
+  bottom:0;
+  left:0;
+  width:100%;
+  height:2px;
+  background:linear-gradient(90deg,#ffce73,#ff5a42);
+  transform:scaleX(var(--damage,0));
+  transform-origin:left;
+  transition:transform 140ms ease-out;
+  opacity:.8;
+  pointer-events:none;
+}
+#hud .pc .tag {
+  border:1px solid #ffffff5c;
+  color:#11101b;
+  background:var(--pc);
+  font:950 9px/1.14 system-ui,sans-serif;
+  letter-spacing:.07em;
+}
+#hud .pc .nm { font-family:system-ui,sans-serif; font-weight:850; }
+#hud .pc .pct { font-variant-numeric:tabular-nums; text-shadow:1px 2px #080916,0 2px 8px #050510; }
+#hud .pc .st i { border-radius:1px; box-shadow:0 0 3px var(--pc); }
+
+#combatCue {
+  position:absolute;
+  left:50%;
+  top:max(53px,20vh);
+  z-index:4;
+  padding:4px 14px 5px;
+  border:1px solid var(--fight-light);
+  border-radius:4px;
+  background:linear-gradient(145deg,#252237eb,#10111bec);
+  color:var(--fight-light);
+  font:950 italic clamp(12px,3.45vh,20px)/1.1 system-ui,sans-serif;
+  letter-spacing:.13em;
+  opacity:0;
+  transform:translate(-50%,-8px) skewX(-8deg);
+  white-space:nowrap;
+  pointer-events:none;
+}
+#combatCue.danger { color:#ffd4c7; border-color:#ff7968; }
+#combatCue.on { animation:combat-cue 760ms ease-out both; }
+@keyframes combat-cue {
+  0% { opacity:0; transform:translate(-50%,-8px) skewX(-8deg); }
+  16%,70% { opacity:1; transform:translate(-50%,0) skewX(-8deg); }
+  100% { opacity:0; transform:translate(-50%,-4px) skewX(-8deg); }
+}
+#hud #banner.go {
+  font-size:min(13vw,22vh,118px);
+  animation-duration:590ms;
+  -webkit-text-stroke:2px #17101e;
+  filter:drop-shadow(0 4px 0 #3c1823) drop-shadow(0 4px 15px #050510b0);
+}
+#hud #combo { left:max(var(--sl),4vw); }
+#hud #combo.on { filter:drop-shadow(0 3px 4px #090719); }
+#hud #combo b { color:var(--fight-light); }
+#hud #combo span { font-family:system-ui,sans-serif; font-weight:900; }
+
+@media (max-height:360px) {
+  #hud .pc .tag { font-size:8px; letter-spacing:.04em; }
+  #hud #combo { top:43%; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #hud .pc::after { transition:none; }
+  #combatCue.on { animation-name:combat-cue-still; }
+  @keyframes combat-cue-still {
+    0%,94% { opacity:1; transform:translate(-50%,0) skewX(-8deg); }
+    100% { opacity:0; }
+  }
+}
