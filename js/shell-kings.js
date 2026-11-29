@@ -236,6 +236,13 @@ const SPECIALS = {
         if (f === 12 || f === 28) g.sfx('breath');
         S.aim = approach(S.aim || 0, clamp(inp.y, -1, 1) * 0.5, 0.05);
         const mx = ft.x + ft.facing * (ft.w * 0.5 + 0.2), my = ft.y + ft.h * 0.7;
+        if (f === 12 || f === 41) {
+          const last = f === 41;
+          const a = Math.atan2(S.aim, ft.facing);
+          g.fx.accent('trail', mx + ft.facing * 1.45 * s, my + S.aim * s, (last ? 5.2 : 3.7) * s,
+            (last ? 2.2 : 1.6) * s, a, last ? '#ffd277' : '#ff9349', 0.18, 0.25);
+          if (last) g.sfx('magmaBurst');
+        }
         for (let i = 0; i < 3; i++) {
           const d = (0.8 + i * 0.85) * s;
           g.fx.fire(mx + ft.facing * d, my + S.aim * d * 0.6 - i * 0.08, 0.1, 2, 0.8 + i * 0.3);
@@ -289,7 +296,10 @@ const SPECIALS = {
       if (!ft.grounded) { X.drift(0.7); if (f < 12 && ft.vy < 0) ft.vy *= 0.85; }
       if (f === 9) {
         g.spawnProjectile(ft, 'paintGlob');
-        g.sfx('splat'); g.fx.burst(tipX, ft.y + ft.h * 0.75, 0.2, PAINT[0], 10, 4, 0.4, 0.24);
+        g.sfx('paintCast');
+        g.fx.accent('slash', tipX, ft.y + ft.h * 0.72, 2.55 * s, 1.8 * s,
+          ft.facing > 0 ? 0.28 : Math.PI - 0.28, PAINT[0], 0.19, 0.31);
+        g.fx.burst(tipX, ft.y + ft.h * 0.75, 0.2, PAINT[0], 10, 4, 0.4, 0.24);
       }
       if (f >= 28) ft.setState(ft.grounded ? 'idle' : 'air');
     } else if (spec === 'down') {
@@ -373,9 +383,16 @@ const SPECIAL_POSES = {
       P.crouch = 0.65; P.aRx = -0.4; P.aLx = -0.4; P.aRz = -0.5; P.aLz = 0.5; P.lLx = -0.9; P.lRx = -0.9; P.hd = 0.3;
       if (f > 5) P.spinY = (f - 5) * 0.8;
     } else if (f < 12) {
-      const k = Math.min(1, f / 10); P.hd = -0.55 * k; P.hx = -0.25 * k; P.aRz = -0.9 * k; P.aLz = 0.9 * k; P.aRx = -0.8 * k; P.aLx = -0.8 * k;
+      const k = Math.min(1, f / 10); P.hd = -0.55 * k; P.hx = -0.32 * k; P.crouch = 0.38 * k;
+      P.aRz = -0.9 * k; P.aLz = 0.9 * k; P.aRx = -0.8 * k; P.aLx = -0.8 * k;
+    } else if (f <= 44) {
+      const recoil = Math.max(0, 1 - (f - 12) / 5) + Math.max(0, 1 - Math.abs(f - 41) / 3) * 0.5;
+      P.hd = 0.18 + (S.aim || 0) * 0.54; P.hx = 0.46 - recoil * 0.25; P.crouch = 0.24 + recoil * 0.12;
+      P.aRx = -0.68; P.aLx = -0.68; P.aRz = -0.35; P.aLz = 0.35; P.lLx = -0.24; P.lRx = 0.28;
     } else {
-      P.hd = 0.18 + Math.sin(f * 1.7) * 0.04; P.hx = 0.4; P.crouch = 0.2; P.aRx = -0.7; P.aLx = -0.7; P.aRz = -0.3; P.aLz = 0.3;
+      const k = Math.max(0, 1 - (f - 45) / 14);
+      P.hd = 0.18 * k; P.hx = 0.46 * k; P.crouch = 0.24 * k; P.aRx = -0.68 * k;
+      P.aLx = -0.68 * k; P.aRz = -0.35 * k; P.aLz = 0.35 * k;
     }
   },
   nebulo(P, f, up, S, spec) {
@@ -384,7 +401,14 @@ const SPECIAL_POSES = {
       if (f < 6) { P.crouch = 0.4; P.aRx = -1.6; P.aLx = -0.6; }
       else if (f < 22) { P.aRx = -3.1; P.aLx = -3.0; P.lLx = -0.5; P.lRx = 0.3; P.hd = -0.3; }
       else { P.aRz = -1.4; P.aLz = 1.4; P.lLx = -0.3; P.lRx = 0.3; P.hd = -0.2; }
-    } else { P.aRx = f < 9 ? -2.7 : -0.9; P.aLx = -0.3; P.hx = f < 9 ? -0.2 : 0.35; P.hy = -0.3; }
+    } else if (f < 9) {
+      const k = Math.min(1, f / 6);
+      P.aRx = -2.7 * k; P.aRz = -0.65 * k; P.aLx = -0.3; P.hx = -0.26 * k; P.hy = 0.55 * k;
+    } else {
+      const k = Math.max(0, 1 - (f - 9) / 16);
+      P.aRx = -1.35 * k; P.aRz = 0.42 * k; P.aLz = 0.46 * k; P.hx = 0.4 * k; P.hy = -0.66 * k;
+      P.lLx = -0.33 * k; P.lRx = 0.24 * k;
+    }
   },
 };
 

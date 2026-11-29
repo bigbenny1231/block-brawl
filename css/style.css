@@ -32,6 +32,15 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 /* ---------- HUD */
 #hud{pointer-events:none;z-index:7}
 #hud.show #pauseBtn{pointer-events:auto}
+#fightEdges{position:absolute;inset:0;pointer-events:none}
+.fight-edge{position:absolute;top:0;left:0;padding:4px 7px;border:1px solid var(--pc);border-radius:5px;background:#151020f0;color:#fff;font:900 10px/1.1 system-ui,sans-serif;letter-spacing:.06em;white-space:nowrap;box-shadow:0 2px 8px #000c}
+.fight-edge::before{content:"";position:absolute;width:6px;height:6px;background:var(--pc);transform:translate(-50%,-50%) rotate(45deg);left:50%;top:50%}
+.fight-edge[data-side="top"]::before{top:-4px}
+.fight-edge[data-side="bottom"]::before{top:calc(100% + 4px)}
+.fight-edge[data-side="left"]::before{left:-4px}
+.fight-edge[data-side="right"]::before{left:calc(100% + 4px)}
+.fight-edge.is-ko{background:var(--pc);color:#160d20;border-color:#fff;font-size:14px;text-shadow:0 1px #fff6;box-shadow:0 0 15px var(--pc),0 3px 12px #000}
+.fight-edge.is-ko::before{background:#fff}
 #pauseBtn{position:absolute;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:42px;height:34px;border-radius:8px;background:#00000060;border:1px solid #ffffff30;display:flex;align-items:center;justify-content:center;gap:5px}
 #pauseBtn i{display:block;width:5px;height:15px;background:#fff;border-radius:2px}
 #cards{position:absolute;left:50%;transform:translateX(-50%);bottom:max(6px,env(safe-area-inset-bottom));display:flex;gap:min(1.6vw,14px)}
@@ -247,6 +256,15 @@ body.touchui #toast{top:auto;bottom:12px}
 .slot .tag{position:absolute;top:2px;left:4px;font-size:8px;padding:0 4px;border-radius:3px;background:var(--pc);z-index:2}
 .slot.off .sp{opacity:.35;border-style:dashed}
 .slot .tg{font-size:8.5px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);letter-spacing:.08em}
+@media (max-width:640px) and (orientation:landscape){
+  .setup-bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.55fr);gap:7px}
+  .setup-bottom .rules{padding:7px;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .setup-bottom .rule{gap:4px}
+  .setup-bottom .seg button{padding-inline:5px}
+  .setup-bottom .cpu-slots{padding:7px;gap:5px}
+  .setup-bottom .slot .tg{padding-inline:4px}
+  .setup-bottom .fight{grid-column:1/-1;justify-self:end;padding:8px 24px}
+}
 /* ---------- ladder */
 .ladder-track{position:absolute;top:min(18vh,70px);left:var(--sl);right:var(--sr);display:flex;align-items:center;justify-content:center;gap:min(1.2vw,10px)}
 .rung{position:relative;width:min(12vw,23vh,96px);aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:linear-gradient(180deg,#2c2546,#120f1c);border:2px solid rgba(255,255,255,.18);display:flex;align-items:flex-end;justify-content:center;transition:transform .3s}

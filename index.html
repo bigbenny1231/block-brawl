@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#120e28">
 
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=8">
 <style>
 #bootErr{position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0b0816;color:#fff;font:600 15px/1.45 -apple-system,system-ui,Arial,sans-serif;text-align:center}
 #bootErr h2{font:italic 900 24px Arial Black,Arial,sans-serif;color:#ffb020;margin:0 0 10px}
@@ -192,12 +192,14 @@
     <div class="rule"><label>BUTTON OPACITY</label><div class="seg" data-set="topac"><button data-v="0.45">45%</button><button data-v="0.65">65%</button><button data-v="0.85">85%</button><button data-v="1">100%</button></div></div>
     <div class="rule"><label>CONTROLS</label><div class="seg" data-set="lefty"><button data-v="false">RIGHT-HANDED</button><button data-v="true">LEFT-HANDED</button></div></div>
     <div class="rule"><label>DAMAGE POPUPS</label><div class="seg" data-set="dmgNums"><button data-v="true">ON</button><button data-v="false">OFF</button></div></div>
+    <div class="rule"><label>REDUCED SHAKE</label><div class="seg" data-set="reducedMotion"><button data-v="true">ON</button><button data-v="false">OFF</button></div></div>
     <div class="rule"><label>SAVE DATA</label><button class="btn-ghost danger" id="setReset">RESET PROGRESS</button></div>
   </div>
   <div class="set-help">Move: joystick (left) · Flick up / ▲: jump · A: attack (+ direction for strong attacks) · B: special (↑B recovers) · ◆: shield (+ direction to dodge) · GRAB button: grab, then push a direction to throw · Grab items by touching them; A throws a held TNT.</div>
 </div>
 
 <div id="hud" class="screen">
+  <div id="fightEdges" aria-hidden="true"></div>
   <button id="pauseBtn" aria-label="Pause"><i></i><i></i></button>
   <div id="timer"></div>
   <div id="combo"></div>
@@ -251,7 +253,7 @@
 
 <div id="rotate"><div class="phone"></div><div>ROTATE YOUR PHONE</div><small>Block Brawl plays in landscape</small></div>
 
-<script type="module" src="js/main.js?v=9" onerror="window.__bbFail&&window.__bbFail('Could not load the game','A game file failed to download. Check your connection and reload.')"></script>
+<script type="module" src="js/main.js?v=10" onerror="window.__bbFail&&window.__bbFail('Could not load the game','A game file failed to download. Check your connection and reload.')"></script>
 <script>if("serviceWorker" in navigator){try{navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(function(){});}catch(e){}}</script>
 </body>
 </html>

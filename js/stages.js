@@ -231,15 +231,15 @@ function buildOverworld(scene) {
   placeClouds(); cloudIM.frustumCulled = false; cloudIM.renderOrder = -5;
   group.add(cloudIM);
   const sunDir = new THREE.Vector3(-0.55, 0.12, -1);
-  const sky = skyDome('#2a3f8f', '#ff9a5a', '#5a3a6a', sunDir, '#ffd0a0', 0.9992);
+  const sky = skyDome('#36477d', '#d6997f', '#51466c', sunDir, '#ffd7b5', 0.9992);
   group.add(sky);
 
   // lights
-  const hemi = new THREE.HemisphereLight('#a8c4ff', '#6a4a3a', 0.9);
-  const key = new THREE.DirectionalLight('#ffe0bc', 2.6); key.position.set(-9, 16, 12);
-  const rim = new THREE.DirectionalLight('#ff8a5a', 2.0); rim.position.set(-10, 6, -18);
+  const hemi = new THREE.HemisphereLight('#b5c9ff', '#67505f', 1.0);
+  const key = new THREE.DirectionalLight('#fff0d5', 2.54); key.position.set(-9, 16, 12);
+  const rim = new THREE.DirectionalLight('#ffc586', 2.35); rim.position.set(6, 7, -11);
   group.add(hemi, key, rim, key.target);
-  scene.fog = new THREE.Fog('#e8a07a', 50, 230);
+  scene.fog = new THREE.Fog('#c299a2', 37, 205);
   return {
     id: 'overworld', name: 'OVERWORLD PEAKS', group, ...L, key, platGroup, bgColor: '#e8a07a', envIntensity: 0.45,
     ambientFx: 'motes', exposure: 1.05,
@@ -307,7 +307,7 @@ function buildNether(scene) {
   MP.build(mover, mats, { shadows: true, cast: true }); mover.position.set(0, L.plats[3].y, 0); group.add(mover);
 
   // background structures
-  const far = { netherrack: lamMat(T.netherrack()), nbrick: lamMat(T.netherBrick()), glow: glowMat(T.glowstone(), 2.0), lava: glowMat(T.lava(), 2.4), blackstone: lamMat(T.blackstone()) };
+  const far = { netherrack: lamMat(T.netherrack()), nbrick: lamMat(T.netherBrick()), glow: glowMat(T.glowstone(), 1.0), lava: glowMat(T.lava(), 1.3), blackstone: lamMat(T.blackstone()) };
   const FT = new Blocks();
   // cliffs/pillars
   for (let i = 0; i < 46; i++) {
@@ -328,7 +328,7 @@ function buildNether(scene) {
   // lavafalls
   const lavafalls = [];
   const ltex = T.lava().clone(); ltex.wrapS = ltex.wrapT = THREE.RepeatWrapping; ltex.repeat.set(1, 10); ltex.needsUpdate = true;
-  const lfMat = new THREE.MeshBasicMaterial({ map: ltex, color: new THREE.Color(2.3, 2.3, 2.3), toneMapped: false });
+  const lfMat = new THREE.MeshBasicMaterial({ map: ltex, color: new THREE.Color(1.5, 1.4, 1.35) });
   for (const [x, z, w] of [[-44, -70, 4], [34, -62, 3], [80, -105, 6], [-90, -110, 7]]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 70), lfMat); m.position.set(x, 12, z); group.add(m); lavafalls.push(m);
   }
@@ -336,12 +336,12 @@ function buildNether(scene) {
   const sea = lavaSea(); group.add(sea);
   const sky = skyDome('#12030a', '#4a0e10', '#7a1a08', new THREE.Vector3(0, -1, 0), '#000000', 2.0); group.add(sky);
   // lights
-  const hemi = new THREE.HemisphereLight('#8a3a5a', '#ff5a1a', 0.75);
-  const key = new THREE.DirectionalLight('#ffc490', 2.2); key.position.set(-8, 16, 11);
-  const under = new THREE.DirectionalLight('#ff5a10', 1.8); under.position.set(2, -10, 6);
-  const rim = new THREE.DirectionalLight('#b060ff', 2.2); rim.position.set(10, 8, -14);
+  const hemi = new THREE.HemisphereLight('#b099d1', '#9d4d48', 0.85);
+  const key = new THREE.DirectionalLight('#ffe2c7', 2.55); key.position.set(-8, 16, 11);
+  const under = new THREE.DirectionalLight('#ff6e31', 1.2); under.position.set(2, -10, 6);
+  const rim = new THREE.DirectionalLight('#bf97ff', 2.65); rim.position.set(10, 8, -14);
   group.add(hemi, key, under, rim, key.target);
-  scene.fog = new THREE.Fog('#3a0c0c', 30, 170);
+  scene.fog = new THREE.Fog('#35182c', 26, 145);
   const top = L.plats[3];
   return {
     id: 'nether', name: 'NETHER CITADEL', group, ...L, key, platGroup, bgColor: '#3a0c0c', envIntensity: 0.35, ambientFx: 'embers', exposure: 1.1,
