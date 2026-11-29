@@ -2,8 +2,49 @@
 import * as THREE from '../lib/three.module.min.js';
 
 const MAX = 2200;
+const ACCENT_LIMIT = 24;
+let accentTextures;
+
+function makeAccentTextures() {
+  const textures = {};
+  for (const kind of ['impact', 'guard', 'slash', 'trail']) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+    const g = canvas.getContext('2d');
+    g.translate(64, 64);
+    g.fillStyle = g.strokeStyle = '#fff';
+    if (kind === 'guard') {
+      // Broken hexagon. The silhouette distinguishes a block even without color.
+      g.lineWidth = 5;
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3, b = a + Math.PI / 3;
+        const x = Math.cos(a) * 39, y = Math.sin(a) * 39;
+        const nx = Math.cos(b) * 39, ny = Math.sin(b) * 39;
+        g.beginPath(); g.moveTo(x * 0.9 + nx * 0.1, y * 0.9 + ny * 0.1);
+        g.lineTo(x * 0.1 + nx * 0.9, y * 0.1 + ny * 0.9); g.stroke();
+      }
+    } else if (kind === 'impact') {
+      g.beginPath(); g.moveTo(-49, 0); g.lineTo(-9, -10); g.lineTo(0, -34); g.lineTo(11, -10);
+      g.lineTo(57, 0); g.lineTo(11, 10); g.lineTo(0, 33); g.lineTo(-9, 10); g.closePath(); g.fill();
+    } else if (kind === 'slash') {
+      g.beginPath(); g.moveTo(-51, 18); g.quadraticCurveTo(0, -52, 57, 1);
+      g.quadraticCurveTo(0, -29, -51, 18); g.fill();
+      g.globalAlpha = 0.5;
+      g.beginPath(); g.moveTo(-33, 20); g.quadraticCurveTo(1, -22, 48, 7);
+      g.quadraticCurveTo(2, -9, -33, 20); g.fill();
+    } else {
+      const fade = g.createLinearGradient(-61, 0, 57, 0);
+      fade.addColorStop(0, 'rgba(255,255,255,0)'); fade.addColorStop(0.72, 'rgba(255,255,255,.8)');
+      fade.addColorStop(1, '#fff'); g.fillStyle = fade;
+      g.beginPath(); g.moveTo(-61, 0); g.lineTo(32, -11); g.lineTo(57, 0); g.lineTo(32, 11); g.fill();
+    }
+    const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
+    textures[kind] = map;
+  }
+  return textures;
+}
+
 export class FX {
-  constructor(scene) {
+  constructor(scene, combat = false) {
     this.scene = scene;
     const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX * 3); this.col = new Float32Array(MAX * 4); this.size = new Float32Array(MAX);
@@ -54,6 +95,18 @@ export class FX {
       const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
       m.visible = false; scene.add(m); this.beams.push({ m, t: 0, d: 1, active: false });
     }
+    this.accents = [];
+    this.accentCursor = 0;
+    if (combat) {
+      accentTextures ??= makeAccentTextures();
+      const geometry = new THREE.PlaneGeometry(1, 1);
+      for (let i = 0; i < ACCENT_LIMIT; i++) {
+        const material = new THREE.MeshBasicMaterial({ map: accentTextures.impact, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.visible = false; mesh.renderOrder = 8; scene.add(mesh);
+        this.accents.push({ mesh, age: 0, duration: 0, width: 0, height: 0, growth: 0, opacity: 0 });
+      }
+    }
   }
   setScale(px) { this.mat.uniforms.scale.value = px; }
   spawn(x, y, z, vx, vy, vz, r, g, b, life, size, grav = 0, drag = 0.0, grow = 0) {
@@ -74,13 +127,33 @@ export class FX {
       this.spawn(x, y, z, vx, vy + (opts.up || 0), vz, c.r * k, c.g * k, c.b * k, life * (0.6 + Math.random() * 0.6), size * (0.6 + Math.random() * 0.8), opts.grav ?? 0, opts.drag ?? 3, opts.grow ?? -0.5);
     }
   }
+  accent(kind, x, y, width, height, angle, color, duration, growth = 0.3, opacity = 1) {
+    if (!this.accents.length) return;
+    const a = this.accents.find(o => !o.mesh.visible) || this.accents[this.accentCursor++ % this.accents.length];
+    a.age = 0; a.duration = duration; a.width = width; a.height = height; a.growth = growth; a.opacity = opacity;
+    const m = a.mesh;
+    m.position.set(x, y, kind === 'impact' || kind === 'guard' ? 1.55 : 1.25);
+    m.scale.set(width, height, 1); m.rotation.z = angle;
+    m.material.map = accentTextures[kind]; m.material.color.set(color); m.material.opacity = opacity;
+    m.visible = true;
+  }
   hitSpark(x, y, strength, color = '#ffffff', dir = null) {
-    const s = Math.min(1.6, 0.4 + strength / 18);
-    this.burst(x, y, 0.4, '#ffffff', Math.floor(8 + 12 * s), 15 * s, 0.22, 0.22 * s, { drag: 6, bright: 1.8 });
-    this.burst(x, y, 0.4, color, Math.floor(8 + 18 * s), 11 * s, 0.4, 0.3 * s, { drag: 4, bright: 1.6, dir });
-    this.flash(x, y, 0.6, 1.6 * s + 0.5, 0.14 + 0.05 * s, '#ffffff');
-    this.flash(x, y, 0.5, 2.4 * s, 0.2, color);
-    if (strength > 9) this.ring(x, y, 0.3, 3.0 * s, 0.3, color);
+    const power = Math.min(1, Math.max(0, (strength - 4) / 17));
+    const a = dir ? Math.atan2(dir[1], dir[0]) : 0;
+    this.accent('impact', x, y, 1.7 + power * 2.2, 1.35 + power * 1.2, a, color, 0.14 + power * 0.065, 0.24);
+    this.accent('impact', x, y, 1.0 + power * 1.12, 0.72 + power * 0.55, a, '#fff8e8', 0.115 + power * 0.035, 0.18);
+    this.burst(x, y, 0.95, color, Math.round(7 + power * 15), 7 + power * 13, 0.18 + power * 0.2, 0.18 + power * 0.11, { drag: 5, flat: true, bright: 1.8, dir });
+    if (power > 0.5) this.ring(x, y, 0.9, 1.9 + power, 0.23, color);
+  }
+  guardSpark(x, y, angle, broken = false) {
+    const color = broken ? '#ffe489' : '#8bf2ff', size = broken ? 3.3 : 2.1;
+    this.accent('guard', x, y, size, size, angle, color, broken ? 0.32 : 0.2, broken ? 1 : 0.8);
+    this.burst(x, y, 1, color, broken ? 20 : 8, broken ? 11 : 6, 0.23, 0.18, { flat: true, dir: [Math.cos(angle), Math.sin(angle)] });
+  }
+  launchStreak(x, y, dx, dy, color, speed) {
+    const a = Math.atan2(dy, dx);
+    this.accent('trail', x - dx * 0.75, y - dy * 0.75, Math.min(5.2, 1.8 + speed * 0.09), 0.9,
+      a, color, 0.21, 0.2, 0.66);
   }
   dust(x, y, n = 8, color = '#d8c8b0', spread = 1) {
     const c = new THREE.Color(color);
@@ -147,15 +220,16 @@ export class FX {
     }
     if (style !== 'classic') return;
     const b = this.beams.find(b => !b.active) || this.beams[0];
-    b.active = true; b.t = 0; b.d = 1.3; b.m.visible = true;
+    b.active = true; b.t = 0; b.d = 0.92; b.m.visible = true;
     b.m.position.set(x, y, 0);
     // cone points along -y local; orient so it extends toward the stage
     const ang = Math.atan2(diry, dirx);
     b.m.rotation.set(0, 0, ang + Math.PI / 2);
     b.m.material.color.set(color).multiplyScalar(2.8);
-    this.burst(x, y, 0, color, 110, 26, 1.1, 0.7, { drag: 1.5, bright: 2.2, dir: [dirx, diry] });
-    this.burst(x, y, 0, '#ffffff', 50, 18, 0.7, 0.45, { drag: 2, bright: 2 });
-    this.ring(x, y, 0, 6, 0.6, color);
+    this.accent('trail', x + dirx * 3.8, y + diry * 3.8, 10.5, 2.4, ang + Math.PI, color, 0.42, 0.3, 0.9);
+    this.burst(x, y, 0, color, 76, 27, 0.86, 0.57, { drag: 1.7, bright: 2.2, flat: true, dir: [dirx, diry] });
+    this.burst(x, y, 0, '#ffffff', 24, 16, 0.54, 0.38, { drag: 3, bright: 2, dir: [dirx, diry] });
+    this.ring(x, y, 0, 5.6, 0.42, color);
   }
   update(dt) {
     let alive = 0;
@@ -198,9 +272,18 @@ export class FX {
       const e = 1 - Math.pow(1 - Math.min(1, k * 4), 2);
       b.m.scale.set(2.4 * (1 - k) + 0.3, 40 * e, 2.4 * (1 - k) + 0.3); b.m.material.opacity = (1 - k);
     }
+    for (const a of this.accents) {
+      if (!a.mesh.visible) continue;
+      a.age += dt;
+      const t = a.age / a.duration;
+      if (t >= 1) { a.mesh.visible = false; continue; }
+      const scale = 1 + a.growth * t;
+      a.mesh.scale.set(a.width * scale, a.height * scale, 1);
+      a.mesh.material.opacity = a.opacity * (1 - t * t);
+    }
     return alive;
   }
-  clear() { this.life.fill(0); this.sl.fill(0); for (const r of this.rings) { r.active = false; r.m.visible = false; } for (const f of this.flashes) { f.active = false; f.s.visible = false; } for (const b of this.beams) { b.active = false; b.m.visible = false; } }
+  clear() { this.life.fill(0); this.sl.fill(0); for (const r of this.rings) { r.active = false; r.m.visible = false; } for (const f of this.flashes) { f.active = false; f.s.visible = false; } for (const b of this.beams) { b.active = false; b.m.visible = false; } for (const a of this.accents) a.mesh.visible = false; }
 }
 
 function makeStarTex() {

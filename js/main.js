@@ -232,11 +232,14 @@ const EMPTY = { x: 0, y: 0, attackP: false, specialP: false, jumpP: false, jumpH
 
 class Game {
   constructor() {
-    this.fx = new FX(world); this.fighters = []; this.ais = []; this.projectiles = []; this.decor = [];
+    this.fx = new FX(world, true); this.fighters = []; this.ais = []; this.projectiles = []; this.decor = [];
     this.stage = null; this.stages = {}; this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.punch = 0;
     this.phase = 'idle'; this.phaseT = 0; this.attract = false; this.paused = false; this.timeScale = 1;
     this.camPos = new THREE.Vector3(0, 4, 30); this.camLook = new THREE.Vector3(0, 2, 0);
     this.tags = [];
+    this.shadowGeo = new THREE.PlaneGeometry(1, 1); this.shadowGeo.rotateX(-Math.PI / 2);
+    this.shadowMap = makeContactShadow();
+    this.contactShadows = [];
     this.items = new Items(this, world); this.haptics = true;
     const bt = BlockTextures;
     this.blockGeo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
@@ -261,7 +264,7 @@ class Game {
     t.t = 2;
   }
   sfx(n, k) { sound.sfx(n, k); }
-  shake(a) { this.shakeAmt = Math.max(this.shakeAmt, a); }
+  shake(a) { if (!this.reducedMotion) this.shakeAmt = Math.max(this.shakeAmt, a); }
   hitstop(n) { this.hitstopT = Math.max(this.hitstopT, n); }
   getStage(id) {
     if (!this.stages[id]) { const s = buildStage(world, id); s.fog = world.fog; s.key.castShadow = true; this.stages[id] = s; world.remove(s.group); }
@@ -270,7 +273,8 @@ class Game {
   startMatch(cfg) {
     this.cfg = cfg; this.attract = !!cfg.attract;
     for (const f of this.fighters) { world.remove(f.rig.root); disposeRig(f.rig); }
-    for (const t of this.tags) world.remove(t);
+    for (const t of this.tags) { world.remove(t); t.material.map.dispose(); t.material.dispose(); }
+    for (const shadow of this.contactShadows) { world.remove(shadow); shadow.material.dispose(); }
     for (const p of this.projectiles) this.release(p);
     for (const d of this.decor) this.release(d);
     for (const d of this.puddles) this.release(d);
@@ -298,8 +302,13 @@ class Game {
     });
     this.ais = this.fighters.map(f => (f.cpu ? new AI(f, f.level) : null)); this.dummyMode = 'stand';
     document.querySelectorAll('#tpDummy button').forEach(x => x.classList.toggle('on', x.dataset.v === 'stand'));
-    if (!this.attract) for (const f of this.fighters) { const t = makeTag(f.cpu ? 'CPU' : 'P1', f.color); world.add(t); this.tags.push(t); }
-    this.fx.clear(); this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.timeScale = 1; this.paused = false;
+    this.contactShadows = this.fighters.map(() => {
+      const shadow = new THREE.Mesh(this.shadowGeo, new THREE.MeshBasicMaterial({ map: this.shadowMap, color: '#100927', transparent: true, depthWrite: false }));
+      shadow.visible = false; shadow.renderOrder = 3; world.add(shadow);
+      return shadow;
+    });
+    if (!this.attract) for (const f of this.fighters) { const t = makeTag(f.cpu ? 'CPU' : 'P1', f.color, !f.cpu); world.add(t); this.tags.push(t); }
+    this.fx.clear(); this.frame = 0; this.t = 0; this.hitstopT = 0; this.shakeAmt = 0; this.punch = 0; this.timeScale = 1; this.paused = false;
     this.phase = this.attract ? 'fight' : 'countdown'; this.phaseT = 0;
     this.frameCamera(0, true);
     if (!this.attract) buildHud(this.fighters);
@@ -316,7 +325,7 @@ class Game {
       if (!res) continue;
       any = true;
       if (res === 'shield') continue;
-      this.onHitFx(att, res, (x + cx) / 2, (y + cy) / 2);
+      this.onHitFx(att, res, cx, cy);
     }
     return any;
   }
@@ -324,13 +333,16 @@ class Game {
     if (att) { att.maxCombo = Math.max(att.maxCombo || 0, att.combo || 0); att.comboShow = att.combo; clearTimeout(att._ch); }
     if (!this.attract && res.dmg >= 9 && PD().settings.dmgNums) this.items.pop(x, y + 0.6, Math.round(res.dmg) + '%', res.dmg >= 15 ? '#ff5a3a' : '#ffffff');
     if (att && !att.cpu && res.spd > 12) haptic(Math.min(40, 10 + res.spd));
-    const hs = Math.min(17, Math.round(3 + res.dmg * 0.45 + (res.spd > 20 ? 5 : 0)));
-    this.hitstop(hs);
-    const n = res.spd || 1;
-    this.fx.hitSpark(x, y, res.dmg + res.spd * 0.25, att ? att.c.fx[0] : '#fff', [res.kx / n, res.ky / n]);
-    sound.sfx('hit', clamp((res.spd - 6) / 22, 0.05, 1));
-    this.shake(Math.min(1.0, res.spd * 0.028));
-    if (res.spd > 20) { this.punch = 1; flash(0.25); }
+    if (res.armored) return;
+    const launch = res.spd > 20;
+    const heavy = launch || res.dmg >= 9 || res.spd > 13;
+    this.hitstop(launch ? 10 : heavy ? 6 : res.dmg < 3 ? 2 : 3);
+    const speed = Math.hypot(res.kx, res.ky);
+    const dir = speed > 0.01 ? [res.kx / speed, res.ky / speed] : null;
+    this.fx.hitSpark(x, y, res.dmg + res.spd * 0.28, att ? att.c.fx[0] : '#fff', dir);
+    sound.sfx(heavy ? 'hitHeavy' : 'hitLight', clamp((res.spd - 5) / 24, 0.08, 1));
+    if (heavy) this.shake(Math.min(0.85, res.spd * 0.022));
+    if (launch && !this.reducedMotion) this.punch = 0.7;
   }
   ko(f) {
     if (f.state === 'dead') return;
@@ -339,12 +351,17 @@ class Game {
     let dx = -bx, dy = 3 - by; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
     const killer = f.lastHitter && this.frame - f.lastHitT < 600 ? f.lastHitter : null;
     this.fx.koBlast(bx, by, dx, dy, f.color, killer && killer.cos && killer.cos.ko || 'classic');
+    if (!this.attract) {
+      const side = f.x < -b.x ? 'left' : f.x > b.x ? 'right' : f.y > b.top ? 'top' : 'bottom';
+      f.koEdge = { x: bx, y: by + f.h * 0.5, side, until: performance.now() + 650 };
+    }
     if (killer && !killer.cpu) haptic(50);
     f.stocks--; f.falls++;
     if (f.lastHitter && this.frame - f.lastHitT < 600) { f.lastHitter.kos++; f.lastHitter.score++; } f.score--;
     if (this.cfg.training || this.cfg.time) f.stocks = 99;
     f.state = 'dead'; f.stateT = 0; f.respawnT = 90; f.rig.root.visible = false; f.vx = f.vy = f.kbx = f.kby = 0;
-    sound.sfx('ko'); this.shake(1.6); flash(0.5);
+    sound.sfx('ko'); this.shake(1.25);
+    if (!this.reducedMotion && !this.attract) flash(0.17);
     if (!this.attract) {
       updateHud(true);
       if (this.cfg.time || this.cfg.training) return;
@@ -429,7 +446,7 @@ class Game {
     if (t.state === 'dead' || t.invuln > 0 || (t.hazardCD || 0) > this.frame) return;
     t.hazardCD = this.frame + 40;
     const res = t.takeHit(null, { ...hb, weak: 0 }, dir, x, y);
-    if (res && res !== 'shield') this.onHitFx(null, res, x, y);
+    if (res && res !== 'shield') this.onHitFx(null, res, clamp(x, t.x - t.w / 2, t.x + t.w / 2), clamp(y, t.y, t.y + t.h));
   }
   explode(x, y, owner, hb, r, hitOwner, small) {
     for (const t of this.fighters) {
@@ -441,7 +458,7 @@ class Game {
       if (res && res !== 'shield') this.onHitFx(owner, res, cx, cy);
     }
     this.fx.explosion ? this.fx.explosion(x, y, r, small) : this.fx.burst(x, y, 0.4, '#ffb040', 50, 12, 0.7, 0.5);
-    sound.sfx(small ? 'heavy' : 'boom'); this.shake(small ? 0.5 : 1.2); if (!small) flash(0.3);
+    sound.sfx(small ? 'heavy' : 'boom'); this.shake(small ? 0.5 : 1.2); if (!small && !this.reducedMotion) flash(0.2);
   }
   webLine(f, ax, ay) {
     const hx = f.x + f.facing * 0.3, hy = f.y + f.h * 0.95;
@@ -539,7 +556,7 @@ class Game {
         const cx = clamp(p.x, t.x - t.w / 2, t.x + t.w / 2), cy = clamp(p.y, t.y, t.y + t.h);
         if ((p.x - cx) ** 2 + (p.y - cy) ** 2 < p.r * p.r) {
           const res = t.takeHit(p.owner, p.hb, Math.sign(p.vx), p.x, p.y);
-          if (res) { dead = true; if (res !== 'shield') this.onHitFx(p.owner, res, p.x, p.y); }
+          if (res) { dead = true; if (res !== 'shield') this.onHitFx(p.owner, res, cx, cy); }
         }
       }
       if (!dead && p.puddle && p.vy < 0) {
@@ -599,24 +616,43 @@ class Game {
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0;
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     let dist = Math.max(h / 2 / t, w / 2 / (t * camera.aspect)) * 1.04;
-    dist = clamp(dist * (this.attract ? 1.35 : 1), 15.5, 50) * (1 - 0.07 * this.punch);
+    dist = clamp(dist * (this.attract ? 1.35 : 1), 15.5, 50) * (1 - (this.reducedMotion ? 0 : 0.04 * this.punch));
     const tx = cx * 0.9, ty = cy + 0.1;
     const px = tx + (this.attract ? Math.sin(this.t * 0.15) * 6 : 0), py = ty + dist * 0.17 + (this.attract ? 1.5 : 0), pz = dist;
     const k = snap ? 1 : 1 - Math.exp(-dt * 3.2);
     this.camPos.x = lerp(this.camPos.x, px, k); this.camPos.y = lerp(this.camPos.y, py, k); this.camPos.z = lerp(this.camPos.z, pz, k);
     this.camLook.x = lerp(this.camLook.x, tx, k); this.camLook.y = lerp(this.camLook.y, ty, k);
     this.punch = Math.max(0, this.punch - dt * 3);
-    const s = this.shakeAmt; this.shakeAmt *= Math.exp(-dt * 7);
-    camera.position.set(this.camPos.x + (Math.random() - 0.5) * s * 0.6, this.camPos.y + (Math.random() - 0.5) * s * 0.6, this.camPos.z);
+    const s = this.reducedMotion ? 0 : this.shakeAmt;
+    this.shakeAmt *= Math.exp(-dt * 12);
+    camera.position.set(this.camPos.x + (Math.random() - 0.5) * s * 0.46, this.camPos.y + (Math.random() - 0.5) * s * 0.38, this.camPos.z);
     camera.lookAt(this.camLook.x, this.camLook.y, 0);
-    camera.rotation.z += (Math.random() - 0.5) * s * 0.012;
+    camera.rotation.z += (Math.random() - 0.5) * s * 0.004;
+  }
+  updateContactShadows() {
+    this.fighters.forEach((f, i) => {
+      const shadow = this.contactShadows[i];
+      shadow.visible = false;
+      if (f.dead || f.entrance > 0 || f.state === 'respawn') return;
+      let surface = null;
+      for (const p of this.stage.plats) {
+        if (f.x > p.x0 && f.x < p.x1 && f.y >= p.y - 0.045 && (!surface || p.y > surface.y)) surface = p;
+      }
+      if (!surface) return;
+      const height = Math.max(0, f.y - surface.y);
+      const spread = Math.min(f.w * 0.72 + height * 0.11, f.x - surface.x0, surface.x1 - f.x);
+      if (height >= 4.5 || spread < 0.08) return;
+      shadow.visible = true; shadow.position.set(f.x, surface.y + 0.028, 0);
+      shadow.scale.set(spread * 2, 1, f.w * 1.28 + height * 0.18);
+      shadow.material.opacity = (quality === 'low' ? 0.76 : 0.5) * (1 - height / 4.5);
+    });
   }
   ambient(dt) {
     const st = this.stage, fx = this.fx;
     const cx = this.camLook.x;
     if (st.ambientFx === 'embers') {
-      if (Math.random() < dt * 30) fx.spawn(cx + (Math.random() - 0.5) * 50, -12 + Math.random() * 6, -6 + Math.random() * 10, (Math.random() - 0.5) * 1, 2 + Math.random() * 3, 0, 2.6, 0.9, 0.2, 5 + Math.random() * 3, 0.12 + Math.random() * 0.12, -0.15, 0.05, -0.3);
-      if (st.braziers) for (const [x, y, z] of st.braziers) if (Math.random() < dt * 40) fx.fire(x, y, z, 1, 1.1);
+      if (Math.random() < dt * 18) fx.spawn(cx + (Math.random() - 0.5) * 50, -12 + Math.random() * 6, -10 + Math.random() * 8, (Math.random() - 0.5) * 1, 2 + Math.random() * 3, 0, 1.7, 0.49, 0.14, 5 + Math.random() * 3, 0.10 + Math.random() * 0.08, -0.15, 0.05, -0.3);
+      if (st.braziers) for (const [x, y, z] of st.braziers) if (Math.random() < dt * 24) fx.fire(x, y, z, 1, 0.85);
     } else if (st.ambientFx === 'motes') {
       if (Math.random() < dt * 14) fx.spawn(cx + (Math.random() - 0.5) * 44, -6 + Math.random() * 18, -8 + Math.random() * 12, 0.4 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4, 0, 1.4, 1.1, 0.7, 6, 0.08 + Math.random() * 0.08, 0, 0, 0);
     }
@@ -737,12 +773,25 @@ function makeSpring() {
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.5), stdM('#ffd020')); base.position.y = 0.04;
   g.add(coil, top, base); return g;
 }
-function makeTag(text, color) {
+function makeContactShadow() {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
+  const g = canvas.getContext('2d');
+  const fade = g.createRadialGradient(32, 32, 6, 32, 32, 32);
+  fade.addColorStop(0, '#fff'); fade.addColorStop(0.5, 'rgba(255,255,255,.55)'); fade.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fade; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+}
+function makeTag(text, color, player) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 80; const g = c.getContext('2d');
-  g.fillStyle = color; g.strokeStyle = '#000'; g.lineWidth = 6;
-  g.font = 'italic 900 40px "Arial Black", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeStyle = '#0d0917'; g.lineWidth = player ? 7 : 5;
+  if (player) {
+    g.fillStyle = color; g.beginPath(); g.moveTo(23, 8); g.lineTo(112, 8);
+    g.lineTo(105, 51); g.lineTo(16, 51); g.closePath(); g.stroke(); g.fill();
+  }
+  g.fillStyle = player ? '#fff' : color;
+  g.font = `italic 900 ${player ? 35 : 31}px "Arial Black", Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.strokeText(text, 64, 30); g.fillText(text, 64, 30);
-  g.beginPath(); g.moveTo(48, 54); g.lineTo(80, 54); g.lineTo(64, 74); g.closePath(); g.stroke(); g.fill();
+  g.fillStyle = color; g.beginPath(); g.moveTo(51, 54); g.lineTo(77, 54); g.lineTo(64, 73); g.closePath(); g.stroke(); g.fill();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, toneMapped: false }));
   s.renderOrder = 20; s.center.set(0.5, 0);
@@ -762,13 +811,41 @@ const pctColor = p => { const k = clamp(p / 160, 0, 1); const c = new THREE.Colo
 let hudEls = [];
 function buildHud(fs) {
   const box = $('#cards'); box.innerHTML = ''; hudEls = [];
+  const edges = $('#fightEdges'); edges.replaceChildren();
   fs.forEach(f => {
     const d = document.createElement('div'); d.className = 'pc'; d.style.setProperty('--pc', f.color);
     d.innerHTML = `<div class="pt"><img src="${portraits[f.id]}"></div><div class="tag">${f.cpu ? (f.boss ? 'BOSS' : 'CPU') : 'P1'}</div><div class="st"></div><div class="rt"><div class="pct">0<small>%</small></div><div class="nm">${CHARS[f.id].name}</div></div>`;
     box.appendChild(d);
-    hudEls.push({ d, pct: d.querySelector('.pct'), st: d.querySelector('.st'), last: -1, lastS: -1 });
+    const edge = document.createElement('div'); edge.className = 'fight-edge'; edge.hidden = true;
+    edge.style.setProperty('--pc', f.color); edges.appendChild(edge);
+    hudEls.push({ d, pct: d.querySelector('.pct'), st: d.querySelector('.st'), edge, last: -1, lastS: -1 });
   });
   updateHud(true);
+}
+const edgeProjection = new THREE.Vector3();
+function updateFightEdges(now) {
+  camera.updateMatrixWorld();
+  const w = innerWidth, h = innerHeight;
+  const padX = Math.min(54, Math.max(33, w * 0.075)), padTop = Math.min(60, h * 0.18), padBottom = Math.min(90, h * 0.26);
+  game.fighters.forEach((f, i) => {
+    const { edge } = hudEls[i];
+    const ko = f.koEdge?.until > now ? f.koEdge : null;
+    if (!ko && (f.dead || f.entrance > 0)) { edge.hidden = true; return; }
+    const p = edgeProjection.set(ko ? ko.x : f.x, ko ? ko.y : f.y + f.h * 0.5, 0).project(camera);
+    if (!ko && Math.abs(p.x) < 0.99 && Math.abs(p.y) < 0.99) { edge.hidden = true; return; }
+    const side = ko?.side || (Math.abs(p.x) >= Math.abs(p.y) ? (p.x < 0 ? 'left' : 'right') : (p.y > 0 ? 'top' : 'bottom'));
+    let x = clamp((p.x + 1) * w / 2, padX, w - padX);
+    let y = clamp((1 - p.y) * h / 2, padTop, h - padBottom);
+    if (side === 'left') x = padX;
+    if (side === 'right') x = w - padX;
+    if (side === 'top') y = padTop;
+    if (side === 'bottom') y = h - padBottom;
+    edge.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`;
+    const label = ko ? (!f.cpu ? 'P1 KO' : 'KO') : (f.cpu ? 'CPU' : 'P1');
+    if (edge.textContent !== label) edge.textContent = label;
+    if (edge.dataset.side !== side) edge.dataset.side = side;
+    edge.classList.toggle('is-ko', !!ko); edge.hidden = false;
+  });
 }
 function updateHud(force) {
   if (!game || game.attract) return;
@@ -804,6 +881,7 @@ function applySettings() {
   const s = PD().settings;
   sound.setMuted(!s.sound); sound.setMusic(s.music);
   input.haptics = s.haptics; game && (game.haptics = s.haptics);
+  if (game) game.reducedMotion = s.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!params.has('q')) {
     const want = s.quality === 'auto' ? (window.__bbSafe ? 'low' : (isMobile ? 'medium' : 'high')) : s.quality;
     autoQ = s.quality === 'auto';
@@ -1265,7 +1343,9 @@ function loop(now) {
     const sdt = game.paused ? 0 : dt * game.timeScale;
     game.frameCamera(dt, false);
     for (const f of game.fighters) f.animate(sdt, time);
-    game.tags.forEach((t, i) => { const f = game.fighters[i]; t.visible = f.state !== 'dead' && game.phase !== 'gameset'; const s = camera.position.z * 0.05; t.scale.set(s, s * 0.625, 1); t.position.set(f.x, f.y + f.h + 0.35, 0.5); });
+    game.updateContactShadows();
+    game.tags.forEach((t, i) => { const f = game.fighters[i]; t.visible = !f.dead && f.entrance <= 0 && game.phase !== 'gameset'; const s = camera.position.z * (f.cpu ? 0.049 : 0.06); t.scale.set(s, s * 0.625, 1); t.position.set(f.x, f.y + f.h + 0.35, 0.5); });
+    if (mode === 'fight') updateFightEdges(now);
     if (!game.paused) { game.fx.update(sdt); game.ambient(sdt); }
     updateHud(false);
     render(world, camera);

@@ -75,7 +75,7 @@ function fresh() {
     own: { chars: [...STARTERS], skin: ['default'], hat: ['none'], ko: ['classic'], pose: ['default'], title: ['rookie'] },
     equip: {}, ko: 'classic', pose: 'default', title: 'rookie',
     stats: { games: 0, wins: 0, kos: 0, falls: 0, dmg: 0, items: 0, time: 0, classic: 0, bestCombo: 0, boss: 0 },
-    daily: null, settings: { sound: true, music: true, haptics: true, quality: 'auto', tsize: 1, topac: 0.85, lefty: false, dmgNums: true },
+    daily: null, settings: { sound: true, music: true, haptics: true, quality: 'auto', tsize: 1, topac: 0.85, lefty: false, dmgNums: true, reducedMotion: false },
     rules: { mode: 'stock', stocks: 3, time: 3, items: 'med', hazards: true, level: 'normal', rivals: [null, null, null], nRivals: 2 },
     last: { char: 'blockjack', stage: 'overworld' }, seenUnlocks: [],
   };

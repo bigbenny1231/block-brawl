@@ -44,6 +44,28 @@ const ANIMS = {
   blast: [{ aRx: -1.4, hx: -0.05 }, { aRx: -1.55, hx: -0.25, hd: -0.1 }],
 };
 
+const SIGNATURE_STRIKES = {
+  blockjack: {
+    ftilt: [{ aRx: -2.9, aLx: 0.5, hy: 0.65, hx: -0.25, crouch: 0.32, lRx: 0.3 },
+      { aRx: -1.5, aLx: 0.2, hy: -0.5, hx: 0.5, lLx: -0.45, lRx: 0.35 }],
+  },
+  brimshell: {
+    jab: [{ aRx: 0.6, aRz: -0.35, hy: 0.45, crouch: 0.38, lLx: -0.25, lRx: 0.22 },
+      { aRx: -1.65, aRz: -0.12, aLx: 0.4, hx: 0.36, hy: -0.58, crouch: 0.15, lLx: -0.25, lRx: 0.22 }],
+    ftilt: [{ aRx: -2.55, aRz: -0.85, aLx: 0.55, hy: 0.84, hx: -0.35, crouch: 0.5, lLx: -0.38, lRx: 0.36 },
+      { aRx: -1.52, aRz: 0.4, aLx: 0.5, hy: -0.92, hx: 0.56, hd: -0.18, crouch: 0.3, lLx: -0.38, lRx: 0.36 }],
+  },
+  nebulo: {
+    jab: [{ aRx: -0.38, hy: 0.4, crouch: 0.12, aLz: 0.38 },
+      { aRx: -1.7, aRz: -0.28, aLx: 0.44, hy: -0.56, hx: 0.29, lRx: 0.25 }],
+    ftilt: [{ aRx: -2.56, aRz: -0.75, aLx: -0.3, hy: 0.82, hx: -0.21, lLx: -0.28 },
+      { aRx: -1.2, aRz: 0.47, aLz: 0.62, hy: -0.85, hx: 0.42, lLx: -0.57, lRx: 0.32 }],
+    fair: [{ aRx: -2.4, aRz: -0.8, hy: 0.64, hx: -0.24, lLx: -0.58, lRx: 0.22 },
+      { aRx: -1.55, aRz: 0.28, aLz: 0.78, hy: -0.62, hx: 0.46, lLx: -0.85, lRx: 0.45 }],
+  },
+};
+const SWEEP_ANGLES = { ftilt: 0.18, dtilt: 0.05, utilt: 1.35, fair: 0.18, bair: 2.95, uair: 1.45, dair: -1.4 };
+
 export class Fighter {
   constructor(game, slot, charId, cpu, level, cos = {}) {
     this.game = game; this.slot = slot; this.cpu = cpu; this.level = level; this.cos = cos;
@@ -55,7 +77,7 @@ export class Fighter {
     this.color = PCOLORS[slot];
     this.stocks = 3; this.kos = 0; this.falls = 0; this.dealt = 0;
     this.pose = { ...N0 };
-    this.anim = { run: 0, t: Math.random() * 10, flip: 0, squash: 1, faceVis: 1, spinZ: 0, tint: 0, alpha: 1, hurtShake: 0 };
+    this.anim = { run: 0, t: Math.random() * 10, flip: 0, squash: 1, faceVis: 1, tint: 0, alpha: 1 };
     this.hitIds = new Set();
     // shield bubble
     const sh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.ShaderMaterial({
@@ -81,7 +103,7 @@ export class Fighter {
     Object.assign(this, { x, y, vx: 0, vy: 0, kbx: 0, kby: 0, facing, grounded: false, plat: null, jumps: this.c.jumps, pct: 0,
       state: 'air', stateT: 0, move: null, moveKey: null, invuln: 0, shieldHP: 100, hitstun: 0, launched: false, fastFall: false,
       dropT: 0, ledgeCD: 0, upUsed: false, airDodged: false, rushUsed: false, blinkUsed: false, lag: 0, spec: null, specData: {},
-      lastHitter: null, lastHitT: 0, hitFlash: 0, noGrav: false, respawnT: 0, victory: false, ledgeSide: 0, shieldStun: 0, helplessT: 0, held: null, combo: 0, comboT: 0, painted: 0 });
+      lastHitter: null, lastHitT: 0, hitFlash: 0, hurtX: 0, hurtY: 0, noGrav: false, respawnT: 0, victory: false, ledgeSide: 0, shieldStun: 0, helplessT: 0, held: null, combo: 0, comboT: 0, painted: 0 });
     if (this.buffs) for (const k in this.buffs) this.buffs[k] = 0;
     this.size = this.baseSize || 1;
     this.rig.root.visible = true;
@@ -142,7 +164,10 @@ export class Fighter {
         this.updateSpecial(inp); break;
       case 'hitstun':
         if (f >= this.hitstun) { this.launched = false; this.setState(this.grounded ? 'idle' : 'air'); }
-        if (this.launched && this.stateT % 2 === 0) g.fx.trail(this.x, this.y + this.h * 0.5, this.color, 0.7);
+        if (this.launched && !this.grounded && f <= 24 && f % 3 === 0) {
+          const speed = Math.hypot(this.kbx, this.kby);
+          if (speed > 7) g.fx.launchStreak(this.x, this.y + this.h * 0.52, this.kbx / speed, this.kby / speed, this.color, speed);
+        }
         if (!this.grounded && f > 10) this.tryLedge();
         break;
       case 'shield':
@@ -293,8 +318,16 @@ export class Fighter {
     if (this.grounded) this.vx = approach(this.vx, 0, 0.9);
     else this.airDrift(inp, 0.8);
     if (m.lunge && f === m.hb[0].f0 - 2) this.vx = this.facing * m.lunge * 2;
-    if (f === m.hb[0].f0 - 1) g.sfx(m.sfx);
+    const first = m.hb[0];
+    if (f === first.f0 - 1) g.sfx(m.sfx);
     const sz = this.size;
+    const sweep = SWEEP_ANGLES[this.moveKey];
+    if (f === first.f0 && SIGNATURE_STRIKES[this.id] && sweep !== undefined) {
+      const angle = this.facing > 0 ? sweep : Math.PI - sweep;
+      const color = this.id === 'nebulo' ? '#f993ff' : this.id === 'brimshell' ? '#ff9e58' : '#ffdf99';
+      g.fx.accent('slash', this.x + first.x * sz * this.facing, this.y + first.y * sz,
+        first.r * sz * 3.05, first.r * sz * 2.05, angle, color, 0.145, 0.22, 0.75);
+    }
     if (m.armor && f >= m.armor[0] && f <= m.armor[1]) this.armor = true;
     if (m.rehit && f % m.rehit === 0) this.hitIds.clear();
     if (m.onFrame) m.onFrame(this, f, g);
@@ -352,12 +385,19 @@ export class Fighter {
     if (SPECIALS[id]) { SPECIALS[id](this, inp, f, up, S, { H, drift, launchUp }); return; }
     if (id === 'blockjack') {
       if (!up) {
-        if (f === 11) { g.spawnProjectile(this, 'block'); g.sfx('throw'); }
+        if (f === 11) {
+          g.spawnProjectile(this, 'block'); g.sfx('blockCast');
+          g.fx.accent('trail', this.x + this.facing * this.w * 0.68, this.y + this.h * 0.64,
+            2.3 * this.size, 0.85 * this.size, this.facing > 0 ? 0 : Math.PI, '#bafb94', 0.16);
+        }
         if (!this.grounded) { drift(0.6); if (f < 14 && this.vy < 0) this.vy *= 0.85; }
         if (f >= 30) this.setState(this.grounded ? 'idle' : 'air');
       } else {
         if (f < 6) { this.vx *= 0.7; if (!this.grounded) { this.noGrav = true; this.vy = 0; } }
-        if (f === 6) { launchUp(20); g.sfx('break'); g.pillarFx(this); }
+        if (f === 6) {
+          launchUp(20); g.sfx('break'); g.pillarFx(this);
+          g.fx.ring(this.x, this.y + 0.13, 0, 2.1 * this.size, 0.24, '#bafb94', true);
+        }
         if (f >= 6 && f <= 14) H({ x: 0, y: 0.3, r: 1.0, dmg: 7, kb: 6, g: 0.8, a: 80 }, this.x, this.y + 0.4, 0);
         if (f > 6) drift(0.75);
         if (f >= 32) this.toHelpless();
@@ -549,11 +589,14 @@ export class Fighter {
     const g = this.game, vyT = this.vy + this.kby;
     if (this.state === 'hitstun' && this.launched && vyT < -9) {
       this.kby = Math.abs(this.kby) * 0.45; this.vy = Math.abs(this.vy) * 0.2; this.y = p.y + 0.01;
-      g.fx.dust(this.x, p.y, 12, '#e0d0c0', 1.6); g.sfx('land'); g.shake(0.25); return;
+      this.anim.squash = 0.79;
+      g.fx.dust(this.x, p.y, 12, '#e0d0c0', 1.6); g.fx.ring(this.x, p.y + 0.04, 0, 1.8, 0.22, '#ecd6b2', true);
+      g.sfx('landHard'); g.shake(0.25); return;
     }
     this.grounded = true; this.plat = p; this.y = p.y; this.vy = 0; this.kby = 0;
     this.jumps = this.c.jumps; this.upUsed = false; this.airDodged = false; this.rushUsed = false; this.blinkUsed = false; this.fastFall = false;
-    this.anim.squash = 0.78;
+    const hardLanding = vyT < -12;
+    this.anim.squash = hardLanding ? 0.74 : 0.88;
     if (this.state === 'special' && SPECIAL_LAND[this.c.id] && SPECIAL_LAND[this.c.id](this, g)) return;
     if (this.state === 'special' && this.c.id === 'malgore' && this.spec === 'n' && this.specData.phase === 'plunge') { this.malgoreShockwave(); this.lag = 24; this.setState('landing'); return; }
     if (this.state === 'attack' && this.move && this.move.air) { this.lag = this.move.land; this.setState('landing'); }
@@ -564,7 +607,8 @@ export class Fighter {
       if (this.spec === 'up' || this.c.id === 'blockjack' || this.c.id === 'gogo') { if (this.spec === 'up') { this.lag = 10; this.setState('landing'); } }
     }
     else if (this.state === 'hitstun') { /* slide */ }
-    g.fx.dust(this.x, p.y, 5); g.sfx('land');
+    g.fx.dust(this.x, p.y, hardLanding ? 9 : 4);
+    g.sfx(hardLanding ? 'landHard' : 'land');
   }
 
   // ------------------------------------------------------------ getting hit
@@ -573,32 +617,35 @@ export class Fighter {
     if (this.invuln > 0 || this.state === 'dead' || this.state === 'respawn' || this.state === 'ledge' && this.invuln > 0) return false;
     const pow = (att ? att.c.power : 1) * (att ? att.powerMul : 1);
     const dmg = hb.dmg * (hb.weak ? (att ? att.powerMul : 1) : pow);
+    const d = dir || Math.sign(this.x - hx) || (att ? att.facing : 1);
     if (this.buffs.barrier > 0) {
-      this.buffs.barrier = 0; g.sfx('shieldbreak'); g.fx.burst(this.x, this.y + this.h * 0.5, 0.3, '#7fd8ff', 40, 10, 0.6, 0.5); g.hitstop(4);
+      this.showGuardContact(hx, hy, d, true);
+      this.buffs.barrier = 0; g.sfx('shieldbreak'); g.hitstop(4);
       this.invuln = 30; return 'shield';
     }
     if (this.state === 'shield') {
+      this.showGuardContact(hx, hy, d, this.shieldHP <= dmg * 1.3);
       this.shieldHP -= dmg * 1.3; this.shieldStun = Math.round(4 + dmg * 0.6);
-      const d = dir || Math.sign(this.x - hx) || 1;
-      this.vx = d * Math.min(10, 2 + dmg * 0.5);
-      g.sfx('shield'); g.fx.burst(hx, hy, 0.5, this.color, 10, 6, 0.3, 0.35); g.hitstop(3);
+      this.vx = (dir || Math.sign(this.x - hx) || 1) * Math.min(10, 2 + dmg * 0.5);
+      g.sfx('shield'); g.hitstop(3);
       return 'shield';
     }
     this.pct = Math.min(999, this.pct + dmg);
     if (att) att.dealt += dmg;
-    const d = dir || Math.sign(this.x - hx) || (att ? att.facing : 1);
     let spd = (hb.kb * (hb.weak ? 1 : (0.6 + 0.4 * pow)) + hb.g * this.pct * 0.155 * (hb.weak ? 0.2 : 1)) / this.weight;
     if (hb.web) spd = 3;
     if (this.armor && spd < 17) {
       // super armor: take the damage, ignore the flinch
       this.hitFlash = 6; if (att) { this.lastHitter = att; this.lastHitT = g.frame; }
       g.fx.burst(hx, hy, 0.3, '#c8ff6a', 12, 6, 0.4, 0.3); g.fx.ring(this.x, this.y + this.h * 0.5, 0.3, 1.8, 0.2, '#9aff5a'); g.sfx('armor'); g.hitstop(4);
-      return { spd: 0, dmg, kx: 0, ky: 0 };
+      return { spd: 0, dmg, kx: 0, ky: 0, armored: true };
     }
     let a = hb.a * Math.PI / 180;
     let kx = Math.cos(a) * spd * d, ky = Math.sin(a) * spd;
     if (this.grounded && ky < 0) { if (spd > 10) { ky = -ky * 0.7; } else ky = 0; }
     this.kbx = kx; this.kby = ky; this.vx = 0; this.vy = 0;
+    this.hurtX = Math.sign(kx) || d;
+    this.hurtY = clamp(ky / 20, -1, 1);
     if (ky > 0.5) { this.grounded = false; this.plat = null; }
     this.hitstun = Math.round(Math.max(8, spd * 1.25));
     if (hb.paint) { this.painted = Math.max(this.painted || 0, hb.paint); g.fx.burst(this.x, this.y + this.h * 0.5, 0.3, '#ff6fd8', 12, 4, 0.5, 0.28); }
@@ -612,6 +659,17 @@ export class Fighter {
     if (att) { this.lastHitter = att; this.lastHitT = g.frame; } this.hitFlash = 6;
     if (spd > 13) this.facing = -Math.sign(kx) || this.facing;
     return { spd, dmg, kx, ky };
+  }
+  showGuardContact(hx, hy, dir, broken) {
+    const centerY = this.y + this.h * 0.5;
+    const horizontal = (hx - this.x) * -dir > 0.05 ? hx - this.x : -dir * this.w * 0.6;
+    const angle = Math.atan2(hy - centerY, horizontal);
+    const radius = this.guardRadius();
+    this.game.fx.guardSpark(this.x + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius, angle, broken);
+  }
+  guardRadius() {
+    const span = Math.max(this.w, this.h * 0.55);
+    return this.buffs.barrier > 0 ? span * 0.8 + 0.3 : (span * 0.75 + 0.2) * (0.4 + 0.6 * Math.max(0, this.shieldHP) / 100);
   }
   respawn() {
     const g = this.game;
@@ -641,7 +699,13 @@ export class Fighter {
     } else switch (st) {
       case 'idle': case 'respawn': case 'landing': case 'jumpsquat': case 'dizzy':
         P.aRz = -0.15 - breathe * 0.05; P.aLz = 0.15 + breathe * 0.05; P.aRx = -0.25; P.aLx = 0.1; P.hx = 0.05; bob = breathe * 0.04;
-        if (st === 'landing' || st === 'jumpsquat') P.crouch = 0.5;
+        if (st === 'landing') {
+          const dip = 1 - Math.min(1, f / Math.max(3, this.lag));
+          P.crouch = 0.5 * dip; P.hx = 0.32 * dip;
+          P.aRx = -0.5 * dip; P.aLx = -0.5 * dip; P.lLx = -0.28 * dip; P.lRx = 0.25 * dip;
+          rate = 42;
+        }
+        if (st === 'jumpsquat') P.crouch = 0.5;
         if (st === 'dizzy') { P.hy = Math.sin(time * 6) * 0.4; P.hd = 0.3; }
         break;
       case 'crouch': P.crouch = 0.65; P.hx = 0.35; P.aRx = -0.5; P.aLx = -0.4; break;
@@ -661,16 +725,29 @@ export class Fighter {
       }
       case 'helpless': P.aRx = -2.6; P.aLx = -2.6; P.lLx = 0.3; P.lRx = -0.2; P.hx = -0.2; break;
       case 'attack': {
-        const m = this.move, hb = m.hb[0];
-        const [pA, pB] = ANIMS[m.anim];
-        this.phasePose(P, pA, pB, f, hb.f0, hb.f1 + 2, m.t);
-        rate = 60;
+        const m = this.move;
+        const poses = SIGNATURE_STRIKES[this.id]?.[this.moveKey] || ANIMS[m.anim];
+        const first = m.hb[0].f0, last = m.hb[m.hb.length - 1].f1;
+        this.strikePose(P, poses, f, first, last, m.t);
+        if (m.anim === 'nair') {
+          P.spinY = Math.PI * 2 * smooth(clamp((f - (first - 2)) / (last - first + 3), 0, 1));
+        }
+        rate = 90;
         break;
       }
       case 'special': this.specialPose(P, f); rate = 40; break;
-      case 'hitstun':
-        P.aRx = -2.2 + Math.sin(time * 30) * 0.5; P.aLx = -1.8 + Math.cos(time * 27) * 0.5; P.aRz = -0.6; P.aLz = 0.6; P.hx = -0.45; P.hd = -0.4; P.lLx = -0.6; P.lRx = 0.4;
-        rate = 30; break;
+      case 'hitstun': {
+        const recoil = 1 - smooth(clamp(f / Math.max(5, this.hitstun), 0, 1));
+        const curl = this.launched ? clamp((f - 3) / 7, 0, 1) * recoil : 0;
+        P.aRx = -1.05 - recoil * 0.75 - curl * 0.62; P.aLx = -0.55 - recoil * 0.8;
+        P.aRz = -0.32 - recoil * 0.55; P.aLz = 0.28 + recoil * 0.4;
+        P.hx = -0.24 - recoil * 0.2 - this.hurtY * recoil * 0.24;
+        P.hy = this.hurtX * this.facing * recoil * 0.46; P.hd = -0.27 * recoil;
+        P.lLx = -0.38 - curl * 0.6; P.lRx = 0.32 + curl * 0.46;
+        P.crouch = this.grounded ? recoil * 0.24 : curl * 0.12;
+        rate = 55;
+        break;
+      }
       case 'shield': P.crouch = 0.25; P.aRx = -1.3; P.aLx = -1.3; P.aRz = 0.5; P.aLz = -0.5; P.hx = 0.2; break;
       case 'roll': P.crouch = 0.6; P.hx = 0.7; P.spinY = 0; break;
       case 'spotdodge': P.crouch = 0.4; P.hy = 0.8; break;
@@ -680,7 +757,10 @@ export class Fighter {
       case 'grabbed': P.aRx = -2.6 + Math.sin(time * 20) * 0.3; P.aLx = -2.4; P.hx = -0.3; P.hd = -0.3; break;
     }
     const k = 1 - Math.exp(-dt * rate);
-    for (const key in P) this.pose[key] = lerp(this.pose[key], P[key], key === 'spinY' && st === 'attack' ? 1 : k);
+    const committedStrike = (st === 'attack' && f >= this.move.hb[0].f0)
+      || (st === 'special' && this.spec === 'n' && (this.id === 'blockjack' && f >= 11 || this.id === 'nebulo' && f >= 9));
+    const directPose = committedStrike || (st === 'hitstun' && f < 2);
+    for (const key in P) this.pose[key] = lerp(this.pose[key], P[key], directPose || (key === 'spinY' && st !== 'special') ? 1 : k);
     const p = this.pose;
     // apply
     r.armR.rotation.set(p.aRx, 0, -0.08 + p.aRz);
@@ -702,24 +782,27 @@ export class Fighter {
     if (A.flip > 0) { A.flip -= dt * 2.6; if (A.flip < 0) A.flip = 0; }
     let spinZ = 0;
     if (A.flip > 0) spinZ = -this.facing * (1 - A.flip) * Math.PI * 2 * (c.id === 'malgore' ? 0 : 1);
-    if (st === 'hitstun' && this.launched) { A.spinZ += dt * 16 * (this.kbx > 0 ? -1 : 1); spinZ = A.spinZ; }
-    else if (st === 'helpless') { A.spinZ = lerp(A.spinZ, 0, k); spinZ = Math.sin(time * 5) * 0.15; }
+    if (st === 'hitstun') {
+      const recoil = 1 - smooth(clamp(f / Math.max(5, this.hitstun), 0, 1));
+      const turns = Math.min(3, Math.max(1, Math.round(this.hitstun / 25)));
+      const rotation = this.launched ? easeOut(clamp((f - 2) / Math.max(1, this.hitstun - 3), 0, 1)) * turns * Math.PI * 2 : 0;
+      spinZ = -this.hurtX * (0.23 * recoil + rotation);
+    }
+    else if (st === 'helpless') spinZ = Math.sin(time * 5) * 0.15;
     else if (st === 'special' && this.c.id === 'bristle' && this.spec === 'up') spinZ = 0;
-    else if (st === 'special' && this.c.id === 'bolt') { spinZ = this.spec === 'up' ? (f > 3 && f < 18 ? -this.facing * (f - 3) / 15 * Math.PI * 2 : 0) : -this.facing * f * (f < 18 ? 0.5 : 0.9); A.spinZ = 0; }
-    else A.spinZ = 0;
+    else if (st === 'special' && this.c.id === 'bolt') spinZ = this.spec === 'up' ? (f > 3 && f < 18 ? -this.facing * (f - 3) / 15 * Math.PI * 2 : 0) : -this.facing * f * (f < 18 ? 0.5 : 0.9);
     r.spin.rotation.z = spinZ;
     // special-specific spins around y
     if (st === 'special' && this.c.id === 'bristle' && this.spec === 'up') r.face.rotation.y = BASE_YAW + f * 0.7;
     if (st === 'roll') r.spin.rotation.z = -this.rollDir * (f / 22) * Math.PI * 2 * 0.0;
     // position
-    let jx = 0;
-    if (this.game.hitstopT > 0 && this.hitFlash > 0) jx = (Math.random() - 0.5) * 0.16;
-    r.root.position.set(this.x + jx, this.y + bob, 0);
+    const recoil = st === 'hitstun' ? Math.max(0, 1 - f / 5) : 0;
+    r.root.position.set(this.x + this.hurtX * recoil * 0.075, this.y + bob, 0);
     const fz = A.fuse || 0; r.root.scale.setScalar(this.size * (1 + fz * 0.25 + (fz > 0 ? Math.sin(time * 40) * 0.03 * fz : 0)));
     // tint / flash
     const mats = r.mats;
     let em = 0, ec = 0xffffff;
-    if (this.hitFlash > 0) em = this.hitFlash / 6 * 0.9;
+    if (this.hitFlash > 0) em = this.hitFlash / 6 * 0.52;
     else if (A.fuse > 0) { em = (Math.sin(time * (10 + A.fuse * 30)) * 0.5 + 0.5) * A.fuse; }
     else if (this.buffs.star > 0) { em = 0.55; ec = new THREE.Color().setHSL((time * 2) % 1, 1, 0.5).getHex(); }
     else if (this.buffs.power > 0) { em = 0.25 + Math.sin(time * 12) * 0.1; ec = 0xff3020; }
@@ -738,12 +821,23 @@ export class Fighter {
     if (vis && al < 1) r.inner.scale.multiplyScalar(0.4 + al * 0.6);
     // shield
     const sh = this.shieldMesh;
-    if (st === 'shield') { sh.visible = true; const s = (Math.max(this.w, this.h * 0.55) * 0.75 + 0.2) * (0.4 + 0.6 * this.shieldHP / 100); sh.scale.setScalar(s / this.size); sh.material.uniforms.k.value = 0.6 + 0.4 * Math.sin(time * 20) * (this.shieldStun > 0 ? 1 : 0.2); }
+    if (st === 'shield') { sh.visible = true; sh.scale.setScalar(this.guardRadius() / this.size); sh.material.uniforms.k.value = 0.62 + Math.min(0.4, this.shieldStun * 0.045); }
     else sh.visible = false;
     if (this.halo.visible) this.halo.rotation.y += dt * 2;
     if (st !== 'special') A.fuse = 0;
     if (this.webbed > 0) this.webbed--;
-    if (this.buffs.barrier > 0 && st !== 'shield') { sh.visible = true; sh.scale.setScalar((Math.max(this.w, this.h * 0.55) * 0.8 + 0.3) / this.size); sh.material.uniforms.k.value = 0.7; }
+    if (this.buffs.barrier > 0 && st !== 'shield') { sh.visible = true; sh.scale.setScalar(this.guardRadius() / this.size); sh.material.uniforms.k.value = 0.7; }
+  }
+  strikePose(P, [windup, contact], f, first, last, end) {
+    // Set the contact pose on the first active frame. Let the swing carry through the hit window.
+    const release = Math.min(end - 1, last + 2);
+    const wind = easeOut(clamp(f / Math.max(1, first - 1), 0, 1));
+    const follow = smooth(clamp((f - first) / Math.max(1, release - first), 0, 1));
+    const recover = 1 - smooth(clamp((f - release) / (end - release), 0, 1));
+    for (const key in N0) {
+      const a = windup[key] ?? 0, b = contact[key] ?? 0;
+      P[key] = f < first ? a * wind : (b + (b - a) * follow * 0.13) * recover;
+    }
   }
   phasePose(P, pA, pB, f, f0, f1, t) {
     let from, to, k;
@@ -755,7 +849,10 @@ export class Fighter {
   specialPose(P, f) {
     const id = this.c.id, up = this.spec === 'up', S = this.specData;
     if (SPECIAL_POSES[id]) return SPECIAL_POSES[id](P, f, up, S, this.spec);
-    if (id === 'blockjack') { if (!up) this.phasePose(P, ANIMS.throw[0], ANIMS.throw[1], f, 11, 15, 30); else { P.aRx = -3.0; P.aLx = -3.0; P.lLx = -0.4; P.crouch = f < 6 ? 0.6 : 0; } }
+    if (id === 'blockjack') {
+      if (!up) this.strikePose(P, ANIMS.throw, f, 11, 14, 30);
+      else { P.aRx = -3.0; P.aLx = -3.0; P.lLx = -0.4; P.crouch = f < 6 ? 0.6 : 0; }
+    }
     else if (id === 'bristle') { if (!up) { P.hx = 0.75; P.crouch = 0.3; P.aRx = 0.6; P.aLx = -0.4; P.aRz = -0.3; const s = Math.sin(f * 0.9); P.lLx = s; P.lRx = -s; P.hd = -0.4; } else { P.aRz = -1.5; P.aLz = 1.4; P.aRx = -0.3; P.lLx = -0.3; } }
     else if (id === 'voidwalker') { P.aRz = -0.9; P.aLz = 0.9; P.aRx = -0.6; P.aLx = -0.6; P.hd = -0.3; P.hx = 0.1; }
     else if (id === 'gogo') { if (!up) this.phasePose(P, ANIMS.blast[0], ANIMS.blast[1], f, 8, 12, 24); else { P.aRz = -0.9; P.aLz = 0.9; P.lLx = 0.1; P.lRx = -0.1; P.hd = -0.2; } }
