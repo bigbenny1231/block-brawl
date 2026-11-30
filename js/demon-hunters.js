@@ -83,6 +83,25 @@ function hunterWeapon(P, id, light) {
   return weapon;
 }
 
+// A few shaped cross-sections keep the low-poly silhouette while giving a sleeve,
+// jacket or trouser leg a different width at the shoulder, waist and cuff.
+function garment(part, width, height, depth, x, y, z, color, sections) {
+  if (!part.detailed) return part.box(width,height,depth,x,y,z,color);
+  const outline = sections.map(([level,radius]) => new THREE.Vector2(radius,level*height));
+  const geometry = new THREE.LatheGeometry(outline,12);
+  const pos = geometry.attributes.position;
+  for (let i=0;i<pos.count;i++) {
+    const radius=outline[i%outline.length].x;
+    const round = n => Math.sign(n)*Math.pow(Math.abs(n),0.70)*radius;
+    pos.setXYZ(i,round(pos.getX(i)/radius)*width/2,pos.getY(i),round(pos.getZ(i)/radius)*depth/2);
+  }
+  geometry.computeVertexNormals();
+  return part.geo(geometry,x,y,z,color);
+}
+const jacketCut = [[-.5,.88],[-.36,.92],[.18,1.02],[.36,1.08],[.5,.78]];
+const sleeveCut = [[-.5,.75],[-.33,.88],[-.04,.90],[.27,1.04],[.5,.91]];
+const trouserCut = [[-.5,.72],[-.29,.82],[-.03,.78],[.25,1],[.5,.92]];
+
 function buildIdol(P, assemble, mats, c) {
   const { id, h, look, fx } = c;
   const { skin, hair, shade, highlight, jacket, shirt, trim, bottoms, boots, frame } = look;
@@ -93,8 +112,8 @@ function buildIdol(P, assemble, mats, c) {
   const depth = frame * 0.55;
   const torso = new P(), head = new P(), legR = new P(), legL = new P();
   const armWidth = frame * 0.33, handY = -bodyH * 0.82;
-  torso.box(frame * 0.80, bodyH * 0.42, depth * 0.97, 0, bodyH * 0.20, 0, hunter ? skin : shirt)
-    .box(frame, bodyH * (hunter ? 0.64 : 0.76), depth, 0, bodyH * 0.62, 0, jacket)
+  garment(torso,frame*.80,bodyH*.42,depth*.97,0,bodyH*.20,0,hunter ? skin : shirt,jacketCut);
+  garment(torso,frame,bodyH*(hunter ? .64 : .76),depth,0,bodyH*.62,0,jacket,jacketCut)
     .box(frame * 0.4, bodyH * 0.60, 0.037, 0, bodyH * 0.63, depth / 2, shirt)
     .box(0.18, 0.09, 0.183, 0, bodyH - 0.026, 0, skin)
     .box(frame * 0.84, 0.085, depth * 1.08, 0, 0.06, 0, bottoms)
@@ -116,30 +135,33 @@ function buildIdol(P, assemble, mats, c) {
     for (let i = 0; i < 3; i++) torso.box(0.10, 0.04, 0.028, i * 0.1 - 0.16, 0.16 + i * 0.075, depth / 2, '#ffb5a8', { rz: 0.28 });
   }
 
-  head.box(headW, headH, headD, 0, headH * 0.50, 0, skin)
-    .box(headW * 1.04, headH * 0.34, headD * 1.08, 0, headH * 0.89, -0.017, hair)
-    .box(headW * 1.02, headH * 0.71, 0.068, 0, headH * 0.54, -0.20, shade)
-    .box(0.074, 0.056, 0.045, 0, headH * 0.37, front + 0.012, skin)
-    .box(0.102, 0.024, 0.026, 0, headH * 0.205, front + 0.002, look.lips);
-  for (const side of [-1, 1]) {
-    const eyeX = side * headW * 0.25;
-    head.box(0.057, 0.101, 0.09, side * headW * 0.51, headH * 0.44, -0.012, skin);
-    if (id !== 'mystery') {
-      head.box(0.092, 0.055, 0.024, eyeX, headH * 0.54, front + 0.004, '#fff7e9')
-        .box(0.043, 0.052, 0.028, eyeX + 0.01, headH * 0.539, front + 0.01, look.eyes, hunter ? {} : GLOW)
-        .box(0.105, 0.025, 0.028, eyeX, headH * 0.66, front + 0.007, INK, { rz: side * (look.brow ?? 0.11) });
+  if (!head.detailed) {
+    head.box(headW, headH, headD, 0, headH * 0.50, 0, skin)
+      .box(headW * 1.04, headH * 0.34, headD * 1.08, 0, headH * 0.89, -0.017, hair)
+      .box(headW * 1.02, headH * 0.71, 0.068, 0, headH * 0.54, -0.20, shade)
+      .box(0.074, 0.056, 0.045, 0, headH * 0.37, front + 0.012, skin)
+      .box(0.102, 0.024, 0.026, 0, headH * 0.205, front + 0.002, look.lips);
+    for (const side of [-1, 1]) {
+      const eyeX = side * headW * 0.25;
+      head.box(0.057, 0.101, 0.09, side * headW * 0.51, headH * 0.44, -0.012, skin);
+      if (id !== 'mystery') {
+        head.box(0.092, 0.055, 0.024, eyeX, headH * 0.54, front + 0.004, '#fff7e9')
+          .box(0.043, 0.052, 0.028, eyeX + 0.01, headH * 0.539, front + 0.01, look.eyes, hunter ? {} : GLOW)
+          .box(0.105, 0.025, 0.028, eyeX, headH * 0.66, front + 0.007, INK, { rz: side * (look.brow ?? 0.11) });
+      }
+      head.box(0.042, 0.064, 0.035, side * headW * 0.51, headH * 0.285, 0.026, trim, METAL);
     }
-    head.box(0.042, 0.064, 0.035, side * headW * 0.51, headH * 0.285, 0.026, trim, METAL);
-  }
-  headwear(head, id, hair, shade, highlight, headH);
-  if (id === 'rumi' || !hunter) {
-    head.box(0.018, 0.077, 0.025, headW * 0.32, headH * 0.35, front + 0.004, fx[1], { ...GLOW, rz: 0.68 })
-      .box(0.017, 0.052, 0.023, headW * 0.39, headH * 0.27, front + 0.004, fx[1], { ...GLOW, rz: -0.13 });
+    headwear(head, id, hair, shade, highlight, headH);
+    if (id === 'rumi' || !hunter) {
+      head.box(0.018, 0.077, 0.025, headW * 0.32, headH * 0.35, front + 0.004, fx[1], { ...GLOW, rz: 0.68 })
+        .box(0.017, 0.052, 0.023, headW * 0.39, headH * 0.27, front + 0.004, fx[1], { ...GLOW, rz: -0.13 });
+    }
   }
   const sleeve = hunter ? 0.26 : 0.52;
   const arm = side => {
-    const p = new P().box(armWidth, -handY, armWidth, 0, handY / 2, 0, skin)
-      .box(armWidth * 1.15, bodyH * sleeve, armWidth * 1.12, 0, -bodyH * sleeve * 0.29, 0, jacket)
+    const p = new P();
+    garment(p,armWidth,-handY,armWidth,0,handY/2,0,skin,sleeveCut);
+    garment(p,armWidth*1.15,bodyH*sleeve,armWidth*1.12,0,-bodyH*sleeve*.29,0,jacket,jacketCut)
       .box(armWidth * 1.06, 0.078, armWidth * 1.06, 0, handY + 0.095, 0, trim)
       .box(armWidth * 1.07, 0.13, armWidth * 1.08, 0, handY + 0.006, 0.025, skin);
     if (id === 'zoey' || id === 'abby') p.box(armWidth * 1.06, 0.075, armWidth * 1.06, 0, handY * 0.55, 0, side < 0 ? shirt : trim);
@@ -149,7 +171,7 @@ function buildIdol(P, assemble, mats, c) {
   const legW = frame * 0.39, bootH = hunter && id !== 'zoey' ? hipY * 0.48 : hipY * 0.27;
   for (const [i, leg] of [legR, legL].entries()) {
     const exposed = id === 'rumi' || id === 'mira';
-    leg.box(legW, hipY, legW * 1.02, 0, -hipY / 2, 0, exposed ? skin : bottoms)
+    garment(leg,legW,hipY,legW*1.02,0,-hipY/2,0,exposed ? skin : bottoms,trouserCut)
       .box(legW * 1.03, hipY * 0.22, legW * 1.05, 0, -hipY * 0.11, 0, bottoms)
       .box(legW * 1.04, bootH, legW * 1.07, 0, -hipY + bootH / 2, 0, boots)
       .box(legW * 1.12, 0.105, legW * 1.49, 0, -hipY + 0.058, 0.049, boots)

@@ -1,4 +1,4 @@
-const CACHE = 'bb-v14';
+const CACHE = 'bb-v14-costumes';
 const PREVIOUS_CACHE = 'bb-v13';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope);
@@ -6,6 +6,7 @@ const entry = 'js/v14/main.js';
 const assets = [
   'index.html', 'css/style.css?v=9', 'css/v12-combat.css', 'manifest.json',
   'js/v14/stages.js', 'js/v14/scenery.js', 'js/v14/sculpt.js',
+  'js/v14/costumes.js', 'art/v14/costume-materials.webp', 'art/v14/fighter-portraits.webp',
   'art/v14/castle-vista.webp',
   'art/v14/castle-wall.webp',
   'art/v14/loop-vista.webp',

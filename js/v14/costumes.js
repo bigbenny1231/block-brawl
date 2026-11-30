@@ -1,0 +1,513 @@
+// Costume sculptures use the original local bone coordinates. The base model
+// builder batches these pieces with the body, including its palette and skin weights.
+import * as THREE from '../../lib/three.module.min.js';
+
+const metal = { kind: 'metal' }, glow = { kind: 'glow', glow: 1.32 };
+const sides = [-1, 1];
+const brass = '#e7b458', bone = '#f0dfbe', ink = '#252339';
+const cloth = 1, leather = 2, steel = 3, scales = 4, hair = 5, ivory = 6, stone = 7;
+const tech = 8, lava = 10, silk = 11, rubber = 12, gold = 13, shell = 14, enamel = 15;
+const surfaces = {
+  bristle: leather, voidwalker: silk, gogo: enamel, malgore: leather, bolt: rubber,
+  pipper: cloth, webline: tech, fizz: stone, rattle: ivory, ironclad: stone, venomaw: rubber,
+  gammoth: 0, 'gwi-ma': lava, cinderback: cloth, skiff: cloth, 'hip-hop': enamel,
+  rivet: tech, brimshell: scales, nebulo: shell,
+};
+function tileFor(c, color, options) {
+  if (options.tile !== undefined) return options.tile;
+  const look = c.look;
+  if (look) {
+    if ([look.skin, look.eyes, look.lips, '#fff7e9'].includes(color)) return 0;
+    if ([look.hair, look.shade, look.highlight].includes(color)) return hair;
+    if (color === look.boots) return leather;
+    if (color === look.jacket) return look.hunter ? tech : silk;
+  }
+  if (options.kind === 'metal') return c.id === 'venomaw' ? rubber : steel;
+  if (c.keep?.includes(color)) return 0;
+  return surfaces[c.id] ?? cloth;
+}
+
+// Each part maps into one padded atlas tile. Box bevels use their dominant face
+// projection. Native curved surfaces retain the continuous UVs of the primitive.
+function surface(geometry, tile) {
+  const { position, normal, uv } = geometry.attributes;
+  const mapped = new Float32Array(position.count * 2);
+  const project = !uv || geometry.type === 'ExtrudeGeometry';
+  if (project) geometry.computeBoundingBox();
+  for (let i = 0; i < position.count; i++) {
+    let u, v;
+    if (project) {
+      const { min, max } = geometry.boundingBox;
+      const x = (position.getX(i) - min.x) / (max.x - min.x || 1);
+      const y = (position.getY(i) - min.y) / (max.y - min.y || 1);
+      const z = (position.getZ(i) - min.z) / (max.z - min.z || 1);
+      const nx = Math.abs(normal.getX(i)), ny = Math.abs(normal.getY(i)), nz = Math.abs(normal.getZ(i));
+      u = nx > ny && nx > nz ? z : x;
+      v = ny > nx && ny > nz ? z : y;
+    } else { u = uv.getX(i); v = uv.getY(i); }
+    mapped[2*i] = (tile % 4 + 0.04 + THREE.MathUtils.clamp(u, 0, 1) * 0.92) / 4;
+    mapped[2*i+1] = (3 - Math.floor(tile / 4) + 0.04 + THREE.MathUtils.clamp(v, 0, 1) * 0.92) / 4;
+  }
+  geometry.setAttribute('costumeUV', new THREE.BufferAttribute(mapped, 2));
+}
+
+function oval(part, x, y, z, rx, ry, rz, color, options = {}) {
+  part.geo(new THREE.SphereGeometry(1, 12, 8).scale(rx, ry, rz), x, y, z, color, options);
+}
+function ring(part, x, y, z, radius, tube, color, options = {}) {
+  part.geo(new THREE.TorusGeometry(radius, tube, 6, 18), x, y, z, color, options);
+}
+function plate(part, points, z, depth, color, options = {}) {
+  const shape = new THREE.Shape();
+  shape.moveTo(...points[0]);
+  for (const point of points.slice(1)) shape.lineTo(...point);
+  shape.closePath();
+  const bevel = Math.min(0.014, depth * 0.25);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:true, bevelThickness:bevel,
+    bevelSize:bevel, bevelSegments:1, steps:1, curveSegments:1 });
+  if (options.mask) {
+    const pos=geo.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i), dy=pos.getY(i)-.25;
+      pos.setZ(i,pos.getZ(i)+Math.sqrt(Math.max(.002,.244**2-x*x-dy*dy)));
+    }
+    geo.computeVertexNormals();
+  }
+  part.geo(geo, 0, 0, z, color, options);
+}
+
+// Control points carry their own radii so horns, locks, vines and stitching
+// can sweep away from the silhouette without stacks of intersecting cones.
+function sweep(part, points, color, options = {}) {
+  const path = new THREE.CatmullRomCurve3(points.map(([x,y,z]) => new THREE.Vector3(x,y,z)));
+  const segments = (points.length-1)*3, around = 7;
+  const frames = path.computeFrenetFrames(segments, false);
+  const pos = [], uv = [], indices = [], center = new THREE.Vector3();
+  for (let i=0; i<=segments; i++) {
+    const u = i / segments;
+    const t = path.getUtoTmapping(u);
+    path.getPoint(t, center);
+    const k = Math.min(points.length-2, Math.floor(t*(points.length-1)));
+    const radius = Math.max(0.001, THREE.MathUtils.lerp(points[k][3], points[k+1][3], t*(points.length-1)-k));
+    for (let j=0; j<=around; j++) {
+      const angle = j/around * Math.PI*2;
+      const p = center.clone().addScaledVector(frames.normals[i], radius*Math.cos(angle))
+        .addScaledVector(frames.binormals[i], radius*Math.sin(angle));
+      pos.push(p.x,p.y,p.z); uv.push(j/around,u);
+      if (i && j) {
+        const d = i*(around+1)+j, a = d-around-2;
+        indices.push(a,a+1,d,a,d,d-1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setIndex(indices); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2)); g.computeVertexNormals();
+  part.geo(g,0,0,0,color,options);
+}
+function mirrored(part, side, path, color, options) {
+  sweep(part, path.map(([x,y,z,r]) => [x*side,y,z,r]), color, options);
+}
+function badge(part,x,y,z,size,color,options) {
+  plate(part,[[x,y+size],[x+size*.72,y],[x,y-size],[x-size*.72,y]],z,.022,color,options);
+}
+function shoulder(part, width, height, depth, color, options) {
+  oval(part,0,.025,0,width,height,depth,color,options);
+}
+function flower(part,x,y,z,r,petals,middle) {
+  for(let i=0;i<5;i++) {
+    const a=i*Math.PI*2/5;
+    oval(part,x+Math.sin(a)*r*.6,y+Math.cos(a)*r*.6,z,r*.53,r*.60,r*.33,petals,{rz:-a});
+  }
+  oval(part,x,y,z+r*.22,r*.41,r*.41,r*.36,middle);
+}
+
+const designs = {
+  blockjack({head,torso,weapon,armL,armR}, attach) {
+    for(const s of sides) {
+      oval(head,s*.126,.221,.259,.069,.044,.024,'#ffedcf');
+      oval(head,s*.112,.22,.279,.031,.034,.008,'#434276');
+      mirrored(head,s,[[.047,.271,.268,.014],[.122,.286,.266,.024],[.208,.283,.253,.009]],'#523323');
+      oval(head,s*.16,.121,.255,.082,.043,.016,'#b87951');
+    }
+    for(const arm of [armL,armR]) oval(arm,-.03,-.56,.115,.075,.069,.074,'#77503b');
+    oval(head,0,.50,-.014,.29,.17,.275,'#eeb336',{tile:enamel});
+    ring(head,0,.525,.349,.089,.023,'#aa7337',metal);
+    oval(head,0,.525,.355,.072,.072,.034,'#fff2b0',glow);
+    plate(torso,[[-.24,.70],[.24,.70],[.19,.55],[-.03,.35],[-.20,.51]],.151,.045,'#bd5036');
+    sweep(attach('torso',[-.23,.68,.16],'cloth'),[[-.23,.68,.16,.058],[-.27,.56,.12,.066],[-.32,.36,.09,.045],[-.41,.29,.06,0]],'#d86338');
+    for(const s of sides) sweep(weapon,[[0,s*.25,.83,.084],[0,s*.41,.75,.065],[0,s*.49,.55,.005]],'#79e7d9',metal);
+  },
+  bristle({head,armL,torso,legL,legR}) {
+    oval(head,0,.156,.312,.176,.116,.102,'#edb2a2');
+    for(const s of sides) oval(head,s*.068,.168,.405,.033,.039,.015,'#854d4a');
+    for(const leg of [legL,legR]) {
+      plate(leg,[[-.13,-.50],[.13,-.50],[.117,-.69],[0,-.75],[-.12,-.69]],.146,.04,brass,metal);
+      oval(leg,0,-.724,.048,.16,.082,.19,'#745245');
+    }
+    for(const s of sides) mirrored(head,s,[[.18,.09,.28,.071],[.25,.07,.36,.061],[.29,.16,.40,.037],[.27,.25,.40,0]],bone,{tile:ivory});
+    for(let i=0;i<4;i++) sweep(head,[[0,.55,.16-i*.10,.085],[0,.68,.12-i*.10,.073],[0,.78-i*.03,-.03-i*.10,.012]],i%2?'#b54443':'#873042');
+    shoulder(armL,.245,.155,.216,'#b48441',metal);
+    for(let i=0;i<3;i++) plate(armL,[[-.16,.065-i*.083],[.17,.10-i*.083],[.19,-.015-i*.083],[.03,-.13-i*.083],[-.16,-.08-i*.083]],.146,.054,i%2?'#e6b260':'#76503c');
+    sweep(torso,[[-.25,.80,.16,.061],[-.012,.53,.20,.068],[.23,.22,.17,.064]],'#613143',{tile:leather});
+  },
+  voidwalker({head,torso,weapon}) {
+    oval(head,0,.28,-.055,.284,.276,.25,'#332549');
+    for(const s of sides) {
+      mirrored(head,s,[[.008,.455,.23,.087],[.19,.40,.24,.079],[.253,.22,.22,.055],[.24,-.09,.18,.010]],'#50365f');
+      plate(torso,[[s*.28,.83],[s*.38,.67],[s*.26,.18],[s*.32,-.54],[s*.10,-.22],[s*.045,.53]],.064,.078,'#39294e');
+      mirrored(torso,s,[[.28,.78,.18,.042],[.16,.57,.18,.031],[.088,.36,.19,.018]],'#a581c3');
+    }
+    ring(weapon,0,-.05,.12,.237,.016,'#b98ccc',{ry:.46,...metal});
+    badge(torso,0,.52,.169,.091,'#c67aff',glow);
+  },
+  gogo({head,torso,armL}) {
+    for(const s of sides) {
+      torso.geo(new THREE.CapsuleGeometry(.109,.38,4,10),s*.27,.58,-.34,'#c98343',{tile:gold});
+      ring(torso,s*.27,.79,-.34,.098,.026,'#68584b',{rx:Math.PI/2,...metal});
+      mirrored(torso,s,[[.28,.81,-.34,.034],[.43,.90,-.15,.034],[.41,.72,.105,.026]],'#243846');
+    }
+    for(let i=0;i<8;i++){const a=i*Math.PI/4;head.box(.05,.064,.051,Math.sin(a)*.22,.1+Math.cos(a)*.22,.398,brass,{rz:-a,...metal});}
+    shoulder(armL,.145,.107,.14,'#a76231',metal);
+    plate(torso,[[-.15,.57],[.15,.57],[.13,.42],[0,.37],[-.13,.42]],.38,.047,'#315681');
+    ring(torso,0,.49,.433,.052,.012,'#d8a65f',metal);
+  },
+  malgore({head,torso,cape}) {
+    oval(head,0,.19,.44,.239,.152,.104,'#ac776e');
+    for(const side of sides) oval(head,side*.096,.217,.531,.045,.044,.024,'#623f3e');
+    for(let i=-1;i<=1;i++) badge(head,i*.25,.865,.372-Math.abs(i)*.046,.125-Math.abs(i)*.025,'#e9be66',metal);
+    for(const s of sides) {
+      mirrored(head,s,[[.26,.13,.38,.099],[.34,.19,.47,.088],[.38,.34,.49,.044],[.35,.43,.47,0]],bone,{tile:ivory});
+      for(let i=0;i<4;i++) mirrored(torso,s,[[.14+i*.13,.99,.22,.12],[.22+i*.14,.86,.35,.11],[.30+i*.16,.65+i*.035,.35,.008]],i%2?'#784637':'#573445');
+      plate(cape,[[s*.44,-.18],[s*.50,-1.45],[s*.29,-1.66],[s*.18,-.32]],-.075,.047,'#a43a43',{tile:silk});
+    }
+    badge(head,0,.81,.411,.15,brass,metal);badge(head,0,.82,.445,.082,'#ff8538',glow);
+    plate(torso,[[-.29,.48],[0,.27],[.29,.48],[.27,.32],[0,.14],[-.27,.32]],.318,.04,brass,metal);
+  },
+  bolt({head,legL,legR,armL,armR}) {
+    for(const x of [-.07,.11]) {
+      oval(head,x,.359,.401,.026,.043,.010,'#193339');
+      oval(head,x-.01,.374,.410,.010,.013,.006,'#ffffff');
+    }
+    for(const arm of [armL,armR]) oval(arm,-.068,-.399,.058,.059,.066,.059,'#f5f2e7');
+    for(const s of sides) {
+      for(let i=0;i<2;i++) mirrored(head,s,[[.16,.48-i*.20,-.075,.145],[.30,.46-i*.17,-.31,.125],[.34,.36-i*.18,-.50,.083],[.30,.22-i*.18,-.63+i*.09,0]],i?'#2352b7':'#296ad9');
+      mirrored(head,s,[[.032,.41,.33,.035],[.11,.49,.30,.047],[.22,.48,.22,.043]],'#2155b5');
+    }
+    for(const leg of [legL,legR]){
+      oval(leg,0,-.417,.145,.115,.085,.199,'#cf3836');
+      leg.box(.235,.075,.14,0,-.371,.12,'#fff3df',{rx:-.1});
+      leg.box(.063,.058,.06,.109,-.364,.12,brass,metal);
+    }
+    for(const arm of [armL,armR]) oval(arm,0,-.325,0,.11,.061,.11,'#d4e0ed');
+  },
+  pipper({head,torso,legL,legR,armL,armR}) {
+    for(const arm of [armL,armR]) {oval(arm,-.062,-.38,.069,.061,.063,.056,'#fff6e5');oval(arm,0,-.305,0,.105,.052,.102,'#e4dccc');}
+    for(const s of sides){
+      oval(head,s*.086,.364,.285,.048,.067,.018,'#fff7e8');
+      oval(head,s*.081,.358,.302,.024,.044,.010,'#3d6494');
+      mirrored(head,s,[[.035,.418,.274,.015],[.092,.435,.27,.024],[.143,.43,.246,.007]],'#583c33');
+    }
+    for(const s of sides){
+      mirrored(head,s,[[.013,.162,.32,.037],[.085,.14,.329,.055],[.148,.14,.32,.045],[.213,.192,.27,.010]],'#35212a',{tile:hair});
+      oval(head,s*.278,.24,-.006,.063,.092,.072,'#edb183');
+    }
+    badge(head,0,.505,.274,.059,'#d33232');
+    plate(torso,[[-.13,.35],[.13,.35],[.12,.19],[0,.145],[-.12,.19]],.294,.04,'#4766be');
+    for(const leg of [legL,legR]) oval(leg,0,-.471,.097,.14,.105,.176,'#774530',{tile:leather});
+  },
+  webline({head,torso,armL,armR}) {
+    for(const s of sides) {
+      const lens = [[.012,.31],[.10,.355],[.209,.435],[.20,.32],[.15,.234],[.08,.23],[.045,.252]];
+      plate(head,lens.map(([x,y])=>[s*x,y]),.002,.015,'#182138',{mask:true});
+      plate(head,lens.map(([x,y])=>[s*(.112+(x-.112)*.74),.319+(y-.319)*.72]),.021,.008,'#f6fcff',{mask:true});
+      for(let i=0;i<3;i++) mirrored(torso,s,[[.021,.52-i*.039,.169,.014],[.095,.59-i*.057,.169,.015],[.181,.60-i*.075,.15,.009],[.218,.64-i*.097,.137,.003]],ink);
+    }
+    oval(torso,0,.495,.163,.036,.073,.026,ink);
+    for(const arm of [armL,armR]) {arm.box(.175,.082,.172,0,-.49,0,'#203149');oval(arm,0,-.49,.089,.047,.031,.028,'#a6d7de',metal);}
+  },
+  fizz({head,torso}) {
+    for(let i=0;i<6;i++) {
+      const a=i*2.4,x=Math.cos(a)*.185,z=Math.sin(a)*.17;
+      sweep(head,[[x*.65,.51,z*.65,.075],[x,.61,z,.081],[x*1.51,.71+(i%3)*.055,z*1.4,.045],[x*1.8,.70+(i%3)*.09,z*1.7,.001]],['#468d4c','#b8da62','#45957c'][i%3],{tile:scales});
+    }
+    sweep(torso,[[-.23,.68,.12,.03],[-.14,.55,.18,.031],[.08,.42,.18,.024],[.16,.13,.17,.012]],'#366a4d');
+    for(const [x,y] of [[-.19,.57],[-.08,.49],[.09,.39],[.17,.28]]) oval(torso,x,y,.188,.077,.039,.029,'#a1c446',{rz:x>0?.7:-.7});
+    ring(head,.20,.47,.29,.032,.01,'#ccdc81');
+  },
+  rattle({head,torso,armL}) {
+    oval(head,0,.437,-.043,.269,.143,.251,'#415e57',{tile:cloth});
+    for(const side of sides) {
+      oval(head,side*.11,.258,.234,.075,.068,.018,'#494742');
+      oval(head,side*.11,.255,.255,.023,.028,.013,'#94d7da',glow);
+    }
+    oval(head,0,.33,-.075,.268,.225,.24,'#395753');
+    for(const s of sides) mirrored(head,s,[[.015,.46,.22,.066],[.19,.43,.236,.067],[.25,.30,.196,.04],[.23,.14,.14,.014]],'#547266');
+    plate(torso,[[-.33,.78],[.26,.81],[.22,.68],[-.06,.49],[-.20,.34],[-.32,.47]],.115,.052,'#557566');
+    sweep(torso,[[-.18,.18,-.15,.085],[.22,.78,-.22,.103]],'#865739',{tile:leather});
+    for(let i=0;i<3;i++) {
+      const x=.13+i*.063,y=.94+(i%2)*.10;
+      sweep(torso,[[x-.09,.63,-.20,.016],[x,y,-.22,.015]],'#a48358');
+      plate(torso,[[x-.03,y-.095],[x-.032,y+.051],[x+.025,y+.13],[x+.04,y-.025]],-.235,.04,'#a4c3a6');
+    }
+    armL.box(.155,.25,.15,0,-.52,0,'#78513a');
+  },
+  ironclad({torso,armL,armR,head}) {
+    for(const side of sides) {
+      plate(head,[[side*.015,.40],[side*.23,.445],[side*.26,.386],[side*.20,.349],[side*.04,.343]],.303,.038,'#939283',{tile:stone});
+      const hand=side<0 ? armR : armL;
+      for(let i=0;i<3;i++) oval(hand,(i-1)*.128,-1.42,.155,.074,.113,.074,'#b8b7a8',{tile:stone});
+    }
+    shoulder(armL,.268,.221,.272,'#918e7c',{tile:stone});
+    shoulder(armR,.254,.194,.252,'#bcbba6',{tile:stone});
+    sweep(torso,[[-.57,.94,.18,.052],[-.38,.80,.34,.044],[-.39,.60,.34,.04],[-.20,.48,.346,.034],[-.12,.32,.32,.012]],'#39704d');
+    for(let i=0;i<5;i++){
+      const x=-.50+i*.075,y=.88-i*.107;
+      oval(torso,x+(i%2?.072:-.06),y,.35,.111,.046,.034,i%2?'#738f4c':'#47794d',{rz:i%2?.58:-.62});
+    }
+    flower(torso,-.38,.72,.389,.083,'#d75c4e','#f4d17b');
+    for(const a of [armL,armR]) a.box(.435,.196,.43,0,-1.04,0,'#959989',{tile:stone});
+  },
+  venomaw({torso,head,armL,armR}, attach) {
+    for(const s of sides){
+      mirrored(torso,s,[[.32,.77,-.15,.096],[.55,.94,-.26,.070],[.71,1.08,-.24,.046],[.77,1.18,-.12,0]],'#37344e',{tile:rubber});
+      mirrored(torso,s,[[.30,.74,-.19,.074],[.55,.72,-.36,.058],[.72,.62,-.43,.034],[.82,.70,-.42,0]],'#292940');
+      mirrored(head,s,[[.08,.43,.266,.055],[.17,.50,.22,.056],[.24,.57,.15,.029],[.28,.61,.09,0]],'#dedfe7');
+    }
+    sweep(attach('head',[.01,.118,.31],'tongue'),[[.01,.118,.31,.061],[.09,.065,.44,.054],[.24,.075,.51,.037],[.32,.16,.47,.006]],'#d25072');
+    for(const a of [armL,armR]) sweep(a,[[0,-.18,.14,.031],[.12,-.39,.11,.025],[.13,-.56,.06,.015]],'#777394');
+  },
+  gammoth({torso,armL,armR,head}) {
+    for(const s of sides){
+      mirrored(head,s,[[.008,.337,.334,.045],[.13,.383,.331,.052],[.268,.422,.266,.013]],'#44763f');
+      oval(torso,s*.15,.53,.382,.162,.122,.083,'#72ae52',{rz:s*.31});
+      plate(torso,[[s*.02,.17],[s*.49,.21],[s*.46,-.08],[s*.36,-.25],[s*.27,-.12],[s*.16,-.31]],.39,.068,s<0?'#643e70':'#815180');
+    }
+    for(const arm of [armL,armR]) for(let i=0;i<3;i++) oval(arm,0,-.84-i*.077,.034,.283,.087,.282,i===1?'#a39479':'#d0bea0',{rz:(i-1)*.09});
+  },
+  'gwi-ma'({head,torso,armL,armR}) {
+    for(const s of sides){
+      mirrored(head,s,[[.42,.42,-.06,.224],[.66,.68,-.10,.168],[.70,.94,-.16,.117],[.58,1.13,-.18,.055],[.62,1.28,-.15,.003]],'#94284e',{tile:lava});
+      mirrored(head,s,[[.54,.44,.12,.106],[.73,.74,.03,.091],[.72,.95,-.03,.046],[.67,1.06,-.10,0]],'#ff725e',glow);
+      for(let i=0;i<2;i++) mirrored(torso,s,[[.23+i*.16,.69,.29,.058],[.31+i*.15,.82,.32,.038],[.41+i*.14,.88,.29,.006]],'#e0706b');
+    }
+    for(const a of [armL,armR]) shoulder(a,.29,.22,.255,'#632343',{tile:lava});
+  },
+  cinderback({head,torso,weapon,armL,armR}, attach) {
+    plate(head,[[-.42,.48],[-.45,.72],[-.22,.64],[0,.86],[.20,.65],[.46,.73],[.42,.48]],.18,.09,'#423f70');
+    sweep(head,[[-.41,.71,.27,.024],[-.23,.65,.30,.021],[0,.846,.29,.026],[.22,.65,.30,.022],[.44,.72,.27,.018]],brass,metal);
+    sweep(attach('head',[-.30,.64,-.03],'plume'),[[-.30,.64,-.03,.067],[-.44,.80,-.09,.104],[-.56,.91,-.18,.065],[-.64,.94,-.25,0]],'#bc4b53');
+    for(let i=0;i<2;i++) sweep(torso,[[.16,.79-i*.07,.357,.017],[.31,.60-i*.06,.39,.022],[.49,.76-i*.04,.30,.021]],brass);
+    for(const arm of [armL,armR]) shoulder(arm,.217,.106,.228,'#d4a24f',metal);
+    ring(weapon,0,0,.12,.152,.024,brass,{ry:Math.PI/2,...metal});
+  },
+  skiff({head,torso}) {
+    oval(head,0,.474,-.13,.274,.209,.228,'#c6b9d4');
+    for(let i=0;i<9;i++){const a=(i-4)*.35;oval(head,Math.sin(a)*.271,.405+Math.cos(a)*.178,.125,.065,.065,.041,i%2?'#f2b4c9':'#ffe2df');}
+    for(const s of sides) {
+      oval(head,s*.104,.529,.205,.116,.064,.044,'#e289aa',{rz:s*.46});
+      mirrored(torso,s,[[.305,-.28,-.62,.054],[.305,-.39,0,.059],[.305,-.29,.60,.057],[.305,-.18,.74,.025]],'#db9a5d');
+      mirrored(torso,s,[[.164,.58,.65,.021],[.185,.49,.69,.02],[.18,.421,.57,.017]],'#925455');
+    }
+    for(let i=0;i<3;i++) sweep(torso,[[0,.61-i*.093,.46-i*.019,.065],[0,.66-i*.10,.34-i*.021,.057],[0,.61-i*.10,.266-i*.03,0]],'#825038');
+    for(const s of sides) oval(torso,s*.154,.555,.609,.033,.039,.028,'#372e3a');
+  },
+  'hip-hop'({torso,head}, attach) {
+    for(const s of sides) {
+      for(const z of [-.468,.458]){
+        const x=s*.487;
+        const wheel=attach('torso',[x,-.204,z],'wheel');
+        wheel.geo(new THREE.CylinderGeometry(.207,.207,.191,16),x,-.204,z,'#333449',{rz:Math.PI/2,tile:rubber});
+        ring(wheel,s*.585,-.204,z,.136,.028,'#c3b4a1',{ry:Math.PI/2,...metal});
+        wheel.geo(new THREE.CylinderGeometry(.111,.111,.036,12),s*.595,-.204,z,'#b57a46',{rz:Math.PI/2,...metal});
+        for(let i=0;i<3;i++) wheel.box(.027,.188,.025,s*.617,-.204,z,brass,{rx:i*Math.PI/3,...metal});
+        oval(torso,x,.028,z,.123,.076,.255,'#e76870',{tile:enamel});
+      }
+      sweep(torso,[[s*.43,.12,-.42,.045],[s*.47,.20,-.62,.049],[s*.47,.33,-.71,.048]],'#a8bec6',metal);
+    }
+    for(const [x,y,z] of [[-.24,-.068,.073],[.24,.021,-.113]]) {
+      for(const s of sides) ring(head,x+s*.075,y+.21,z+.157,.059,.012,'#ab7046',metal);
+      oval(head,x,y+.31,z-.035,.17,.083,.14,'#eeaf57',{tile:enamel});
+    }
+    plate(torso,[[-.13,.09],[0,.15],[.13,.09],[0,.035]],.775,.018,'#fff1af');
+  },
+  rivet({head,torso,armL,weapon}) {
+    for(const s of sides) {
+      mirrored(head,s,[[.018,.166,.253,.022],[.099,.158,.255,.031],[.163,.172,.239,.022],[.214,.217,.216,.004]],'#392632',{tile:hair});
+      oval(head,s*.112,.304,.248,.089,.047,.019,'#444a5a',metal);
+      head.box(.063,.011,.014,s*.117,.319,.269,'#a1c5d1',{rz:s*.18});
+      plate(torso,[[s*.26,.80],[s*.30,.67],[s*.18,.45],[s*.05,.31],[s*.11,.59]],.154,.051,'#515062');
+      mirrored(torso,s,[[.26,.72,.205,.013],[.19,.55,.22,.014],[.10,.40,.215,.009]],'#d85053');
+    }
+    armL.box(.212,.15,.23,0,-.427,.01,'#53536a',metal);
+    oval(armL,0,-.418,.128,.068,.044,.026,'#ea665f',glow);
+    oval(weapon,0,.10,.15,.067,.039,.073,'#9aa8bd',metal);
+  },
+  brimshell({torso,head,armL,armR}) {
+    oval(torso,0,.61,-.66,.762,.66,.358,'#553b42',{tile:shell});
+    for(const s of sides) {
+      mirrored(head,s,[[.33,.51,-.04,.134],[.49,.66,-.08,.113],[.59,.86,-.16,.076],[.64,1.045,-.27,.031],[.60,1.13,-.35,0]],'#ead5a9',{tile:ivory});
+      mirrored(head,s,[[.08,.43,.35,.047],[.22,.50,.36,.066],[.38,.57,.28,.031]],'#476273');
+      for(let i=0;i<3;i++) oval(torso,s*.47,.25+i*.345,-.771,.258,.207,.177,'#493c4b',{tile:shell});
+    }
+    for(const arm of [armL,armR]){shoulder(arm,.30,.172,.304,'#51404a',{tile:shell});ring(arm,0,.06,0,.251,.022,'#b67a58',{rx:Math.PI/2,...metal});}
+  },
+  nebulo({head,torso,weapon}) {
+    for(const s of sides) {
+      plate(torso,[[s*.10,.58],[s*.32,.51],[s*.33,.27],[s*.25,.18],[s*.14,.34]],.181,.077,'#8460a2',{tile:silk});
+      mirrored(head,s,[[.14,.56,-.05,.061],[.23,.70,-.09,.065],[.30,.82,-.15,.030],[.27,.90,-.21,0]],'#bda3f0');
+    }
+    for(let i=0;i<5;i++){const a=i*Math.PI*2/5;
+      sweep(weapon,[[0,0,.72,.048],[Math.sin(a)*.063,Math.cos(a)*.063,.84,.046],[Math.sin(a)*.078,Math.cos(a)*.073,.99,.031],[Math.sin(a)*.04,.046,1.18,0]],['#ac78d9','#76d6dc','#ff91cd','#efbb72','#9482e9'][i]);
+    }
+    badge(torso,0,.42,.286,.058,'#ffe493',glow);
+  },
+};
+
+// A curved chin, cheek plane and upper eyelid keep a face readable at roster
+// icon scale. The hair part, ear jewelry and costume silhouette are per singer.
+function idolFace({head}, c) {
+  const l=c.look, h=c.h*.208, w=(l.frame*.72+.1)*.5;
+  const rings=[[.01,.34,.52],[.10,.72,.76],[.28,.92,.94],[.49,1,1],[.75,.96,.98],[.94,.76,.78],[1,.36,.48]];
+  const geo=new THREE.LatheGeometry(rings.map(([y,width])=>new THREE.Vector2(width,h*y)),12);
+  const pos=geo.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const row=rings[i%rings.length];
+    pos.setXYZ(i,pos.getX(i)*w,pos.getY(i),pos.getZ(i)*.203*row[2]/row[1]);
+  }
+  geo.computeVertexNormals();head.geo(geo,0,0,0,l.skin);
+  oval(head,0,h*.79,-.045,w*1.055,h*.35,.205,l.hair,{tile:hair});
+  oval(head,0,h*.57,-.105,w*.98,h*.43,.153,l.shade,{tile:hair});
+  oval(head,0,h*.39,.194,.034,.051,.044,l.skin);
+  sweep(head,[[-.046,h*.216,.181,.007],[-.01,h*.208,.194,.012],[.025,h*.211,.193,.010],[.054,h*.228,.181,.003]],l.lips);
+  for(const s of sides) {
+    mirrored(head,s,[[w*.58,h*.93,-.05,.082],[w*.87,h*.74,-.064,.067],[w*.94,h*.52,-.068,.047],[w*.89,h*.40,-.045,.008]],l.shade,{tile:hair});
+    if(c.id==='rumi'||!l.hunter) {
+      mirrored(head,s,[[w*.68,h*.44,.139,.008],[w*.76,h*.39,.136,.007],[w*.73,h*.35,.138,.003]],c.fx[1],glow);
+    }
+    oval(head,s*w*.966,h*.43,-.007,.046,.061,.037,l.skin);
+    if(c.id!=='mystery'){
+      const x=w*.41;
+      const eyeY=h*.546;
+      oval(head,s*x,eyeY,.177,.066,.034,.035,'#fff7e9',{ry:s*.35,rz:s*.10});
+      oval(head,s*x,eyeY,.209,.027,.031,.011,l.eyes);
+      oval(head,s*x-.001,eyeY,.219,.014,.023,.007,ink);
+      oval(head,s*x-.008,eyeY+.013,.225,.008,.008,.004,'#fff7e9');
+      mirrored(head,s,[[x-.056,eyeY+.005,.208,.006],[x-.009,eyeY+.034,.211,.010],[x+.037,eyeY+.028,.195,.010],[x+.070,eyeY+.038,.176,.002]],l.shade);
+      mirrored(head,s,[[x-.052,h*.654,.202,.011],[x+.007,h*.683,.199,.015],[x+.052,h*.693,.172,.004]],l.shade);
+    }
+    ring(head,s*w,h*.308,.012,.033,.010,l.trim,{ry:.23*s,...metal});
+  }
+}
+function fringe(head,c,direction=1,low=.70) {
+  const l=c.look,h=c.h*.208;
+  for(let i=0;i<4;i++) {
+    const offset=i*.053;
+    mirrored(head,direction,[[.115-offset*.40,h+.012,-.022,.066],[.12-offset,h*.97,.115,.073],
+      [.068-offset,h*.875,.191,.066],[-.045-offset,h*(low+.035*i),.187-i*.011,.022],
+      [-.08-offset,h*(low-.055+.043*i),.145-i*.021,.003]],i===2?l.highlight:l.hair,{tile:hair});
+  }
+}
+function lapels(torso,l,top,z,color=l.jacket) {
+  for(const s of sides) plate(torso,[[s*.13,top],[s*l.frame*.49,top-.05],[s*.17,top-.19],
+    [s*.205,top-.20],[s*.045,top-.38],[s*.087,top-.15]],z,.032,color,{tile:silk});
+}
+function idolCostume(def,c,attach) {
+  const {head,torso,armL,armR,legL,legR}=def, l=c.look;
+  const h=c.h*.208, top=def.neckY-def.hipY, z=l.frame*.275+.014;
+  idolFace(def,c);
+  for(const arm of [armL,armR]) {
+    oval(arm,-.042,def.handY-.009,.088,.047,.05,.037,l.skin);
+  }
+  for(const leg of [legL,legR]) {
+    oval(leg,0,-def.hipY+.078,.078,l.frame*.215,.073,l.frame*.235,l.boots,{tile:leather});
+  }
+  switch(c.id){
+    case 'rumi': {
+      const braid=attach('head',[.15,h,-.17],'hair');
+      fringe(head,c,1,.74);
+      for(let i=0;i<8;i++){
+        const x=.155+i*.033,y=h-.008-i*.085,z=-.17+.029*i;
+        oval(braid,x,y,z,.093-i*.0055,.096-i*.003,.085-i*.004,i%2?l.hair:l.highlight,{rz:i%2?-.58:.58,tile:hair});
+      }
+      sweep(braid,[[.38,h-.63,.035,.047],[.41,h-.73,.048,.037],[.45,h-.81,.01,0]],l.hair);
+      lapels(torso,l,top,z,'#f4bd52');
+      for(const a of [armL,armR]){shoulder(a,.131,.095,.128,'#f3b851');a.box(.207,.044,.192,0,-.12,0,'#fff1c9');}
+      plate(torso,[[-.22,.12],[-.05,.16],[.21,.10],[.18,.054],[-.22,.06]],z,.031,ink);
+      break;
+    }
+    case 'mira':
+      fringe(head,c,-1,.74);
+      for(const s of sides) {
+        const tail=attach('head',[s*.14,h-.01,-.06],'hair');
+        mirrored(tail,s,[[.14,h-.01,-.06,.099],[.26,h+.05,-.13,.094],[.32,h-.14,-.19,.081],[.31,h-.40,-.24,.058],[.37,h-.65,-.20,.039],[.40,h-.78,-.16,.003]],l.hair,{tile:hair});
+        mirrored(tail,s,[[.22,h+.063,-.107,.033],[.28,h-.01,-.108,.042],[.32,h-.20,-.129,.020],[.32,h-.30,-.17,0]],l.highlight);
+      }
+      for(let i=-2;i<=2;i++){
+        const x=i*.09;
+        plate(torso,[[x-.047,.15],[x+.047,.15],[x*1.38+.064,-.12-i*.027],[x*1.38-.059,-.16-i*.027]],z-.01,.036,i%2?'#da942c':'#efba50');
+      }
+      shoulder(armL,.131,.13,.13,l.jacket);badge(torso,-.145,top*.71,z+.04,.065,l.trim);
+      break;
+    case 'zoey':
+      fringe(head,c,1,.72);
+      for(const s of sides) {
+        oval(head,s*.175,h+.018,-.086,.123,.124,.116,l.hair,{tile:hair});
+        ring(head,s*.18,h+.018,-.08,.105,.012,l.trim,{rx:1.21});
+        mirrored(head,s,[[.16,h*.79,.104,.045],[.21,h*.62,.117,.032],[.21,h*.46,.093,.008]],l.highlight);
+      }
+      for(const a of [armL,armR]) shoulder(a,.134,.134,.123,'#208ca1');
+      torso.box(l.frame*.93,.068,l.frame*.61,0,top*.39,0,'#125a70');
+      for(const leg of [legL,legR]){leg.box(.11,.21,.061,.034,-.25,.113,'#354057',{rz:-.20});badge(leg,.035,-.23,.15,.039,'#f5cc71');}
+      break;
+    case 'jinu':
+      fringe(head,c,-1,.54);
+      lapels(torso,l,top,z,'#f5eaed');
+      for(const s of sides) plate(attach('torso',[s*.18,.28,.05],'cloth'),[[s*.13,.30],[s*.28,.29],[s*.33,-.32],[s*.21,-.48],[s*.12,-.28]],z-.073,.059,'#dee0ed');
+      sweep(torso,[[-.23,.22,z,.024],[.02,.17,z+.031,.035],[.235,.20,z,.028]],'#77749b');
+      break;
+    case 'abby':
+      fringe(head,c,1,.65);
+      lapels(torso,l,top,z,'#df8273');
+      for(const arm of [armL,armR]) {
+        shoulder(arm,.159,.141,.157,l.jacket);
+        for(let i=0;i<3;i++) arm.box(.242,.059,.242,0,def.handY+.10+i*.043,0,i%2?'#c78068':'#ffdab0',{rz:(i-1)*.06});
+      }
+      badge(torso,-.185,top*.69,z+.045,.081,'#ffe1a9');
+      break;
+    case 'mystery':
+      for(let i=-2;i<=2;i++) {
+        const x=i*.086;
+        sweep(head,[[x*.52,h,-.055,.081],[x*.77+.033,h*.94,.10,.084],[x+.025,h*.76,.198,.071],[x-.005,h*.56,.212,.054],[x-.064,h*(.395+.043*Math.abs(i)),.171,.003]],i%2?l.hair:l.highlight,{tile:hair});
+      }
+      plate(torso,[[-.30,top-.02],[.25,top-.05],[.23,top-.17],[-.06,top-.28],[-.29,top-.49],[-.33,top-.25]],z,.054,'#a69cbd',{tile:silk});
+      sweep(torso,[[.23,top-.14,z+.06,.017],[.09,top-.26,z+.073,.016],[-.12,top-.31,z+.07,.016],[-.26,top-.43,z+.06,.014]],'#e8dafa');
+      break;
+    case 'romance':
+      fringe(head,c,-1,.68);
+      for(const s of sides) mirrored(head,s,[[.12,h*.94,-.03,.077],[.19,h*.83,.131,.073],[.233,h*.64,.09,.056],[.194,h*.51,.085,.021]],l.hair);
+      lapels(torso,l,top,z,'#f4c8ce');
+      flower(torso,-.152,top*.72,z+.067,.079,'#c95077','#ffddb0');
+      plate(torso,[[.10,.17],[.25,.16],[.31,-.24],[.24,-.18],[.19,-.39]],z-.027,.048,'#d481a1');
+      break;
+    case 'baby-saja':
+      fringe(head,c,1,.69);
+      oval(head,0,h*.96,-.024,.248,.151,.214,'#edb95a',{tile:cloth});
+      head.geo(new THREE.CylinderGeometry(.236,.245,.071,16).scale(1,1,.89),0,h*.87,-.023,'#dfa251');
+      plate(head,[[-.064,h*.88],[.035,h*.88],[.035,h*1.025],[-.064,h*1.025]],.19,.018,'#fff1b4');
+      oval(torso,0,top*.86,-.083,.27,.142,.144,'#6fbcaa');
+      plate(torso,[[-.12,.28],[.12,.28],[.18,.18],[.15,.12],[-.15,.12],[-.18,.18]],z,.044,'#82c6ad');
+      for(const s of sides) mirrored(torso,s,[[.10,top*.92,z,.016],[.07,top*.73,z+.024,.014],[.09,top*.61,z+.026,.010]],'#ffffd1');
+      break;
+  }
+}
+
+export function wardrobeFor(character) {
+  return {
+    dress(definition,attach) {
+      if (character.look) idolCostume(definition,character,attach);
+      else designs[character.id]?.(definition,attach);
+    },
+    surface(geometry,color,options) { surface(geometry,tileFor(character,color,options)); },
+  };
+}

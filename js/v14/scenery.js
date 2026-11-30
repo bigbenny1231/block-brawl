@@ -10,14 +10,19 @@ const themes = {
 };
 const art = new Map();
 
+export function artURL(name) {
+  return new URL('../../art/v14/' + name + '.webp', import.meta.url).href;
+}
+
+export function costumeTexture() { return art.get('costume-materials'); }
+
 export async function loadArt() {
   const loader = new THREE.TextureLoader();
   const names = Object.keys(themes).flatMap(id => [id + '-wall', id + '-deck', id + '-vista']);
-  names.push('stadium-vista', 'timber-wall', 'timber-deck');
+  names.push('costume-materials', 'stadium-vista', 'timber-wall', 'timber-deck');
   await Promise.all(names.map(async name => {
-    const url = new URL('../../art/v14/' + name + '.webp', import.meta.url);
-    const texture = await loader.loadAsync(url.href);
-    texture.colorSpace = THREE.SRGBColorSpace;
+    const texture = await loader.loadAsync(artURL(name));
+    texture.colorSpace = name === 'costume-materials' ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     art.set(name, texture);
   }));

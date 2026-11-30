@@ -8,7 +8,7 @@ import { RoomEnvironment } from '../../lib/addons/environments/RoomEnvironment.j
 import { CHARS, CHAR_ORDER, BASE_YAW, PALETTES, HATS } from '../characters.js';
 import { STAGES, STAGE_ORDER, buildStage } from './stages.js';
 import { BlockTextures } from '../stages.js';
-import { loadArt, addVista } from './scenery.js';
+import { loadArt, addVista, artURL } from './scenery.js';
 import { FX } from '../v11/fx.js';
 import { CombatFX } from '../v13/combat-fx.js';
 import { Fighter, PCOLORS, DT, hasAction } from './fighter.js';
@@ -198,29 +198,61 @@ function disposeRig(rig) {
 
 // ------------------------------------------------------------------ portraits
 const portraits = {};
+// The sheet is rendered from the live models with ?renderPortraits=1. IDs are
+// explicit so an added or reordered fighter never inherits someone else's icon.
+const portraitSheet = [
+  'blockjack','bristle','voidwalker','gogo','malgore','bolt','pipper',
+  'webline','fizz','rattle','ironclad','venomaw','gammoth','rumi',
+  'mira','zoey','jinu','abby','mystery','romance','baby-saja',
+  'gwi-ma','cinderback','skiff','hip-hop','rivet','brimshell','nebulo',
+];
 async function makePortraits() {
-  const sc = new THREE.Scene(); sc.environment = envTex;
-  const k = new THREE.DirectionalLight('#fff4e8', 3.2); k.position.set(2, 3, 4);
-  const r = new THREE.DirectionalLight('#ffb070', 2.5); r.position.set(-3, 2, -3);
-  sc.add(k, r, new THREE.HemisphereLight('#9ab0ff', '#402030', 0.9));
-  const pc = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
-  const S = 192, pr = renderer.getPixelRatio();
+  if (!params.has('renderPortraits')) {
+    try {
+      const sheet = await new THREE.ImageLoader().loadAsync(artURL('fighter-portraits'));
+      const cv = document.createElement('canvas');
+      const size = sheet.width / 7;
+      cv.width = cv.height = size;
+      const ctx = cv.getContext('2d');
+      portraitSheet.forEach((id,i) => {
+        ctx.clearRect(0,0,size,size);
+        ctx.drawImage(sheet,(i%7)*size,Math.floor(i/7)*size,size,size,0,0,size,size);
+        portraits[id] = cv.toDataURL('image/png');
+      });
+    } catch { /* Recover using the same fighter models if the sheet is unavailable. */ }
+  }
+  const missing = CHAR_ORDER.filter(id => !portraits[id]);
+  if (!missing.length) return;
+  const sc = new THREE.Scene(); sc.environment = envTex; sc.environmentIntensity = 0.62;
+  const k = new THREE.DirectionalLight('#fff1d7', 2.65); k.position.set(-2, 3, 4);
+  const r = new THREE.DirectionalLight('#accbff', 2.45); r.position.set(3, 2, -3);
+  sc.add(k, r, new THREE.HemisphereLight('#dae4fa', '#73575d', 1.05));
+  const pc = new THREE.OrthographicCamera();
+  const S = Math.min(320,innerWidth,innerHeight), pr = renderer.getPixelRatio();
   renderer.setScissorTest(true); renderer.setViewport(0, 0, S, S); renderer.setScissor(0, 0, S, S);
   renderer.setClearColor(0x000000, 0);
   const stub = { portrait: true, hitstopT: 0, fighters: [], sfx() {} };
-  for (const id of CHAR_ORDER) {
+  // Vertical framing relative to the neck, and the width of each square crop.
+  const frames = {
+    blockjack:[.18,1.14], bristle:[.25,1.18], voidwalker:[.08,.99], gogo:[.04,1.20],
+    malgore:[.34,1.82], bolt:[.25,1.04], pipper:[.23,1.01], webline:[.13,.83],
+    fizz:[.26,1.27], rattle:[.15,.98], ironclad:[.10,1.16], venomaw:[.15,1.15],
+    gammoth:[.09,1.22], 'gwi-ma':[.40,2.02], cinderback:[.35,1.55], skiff:[.25,1.05],
+    'hip-hop':[.06,1.27], rivet:[.16,.96], brimshell:[.33,1.83], nebulo:[.25,1.34],
+  };
+  for (const id of missing) {
     const p = new Fighter(stub, 0, id, false, 'normal');
     p.state = 'idle'; p.grounded = true; p.facing = 1;
-    p.animate(0.016, 0); sc.add(p.rig.root); p.shieldMesh.visible = false;
+    p.animate(0.25,0.35); sc.add(p.rig.root); p.shieldMesh.visible = false;
     p.rig.root.updateMatrixWorld(true);
     const hp = new THREE.Vector3(); p.rig.head.getWorldPosition(hp);
-    const c = CHARS[id];
-    const headSize = c.portraitSize ?? ({ malgore: 1.0, gogo: 0.75, gammoth: 0.78, venomaw: 0.7 }[id] || 0.6);
-    hp.y += headSize * 0.25;
-    const yaw = BASE_YAW - 0.55;
-    const d = headSize * 3.4 + 0.4;
-    pc.position.set(hp.x + Math.sin(yaw) * d, hp.y + 0.1, hp.z + Math.cos(yaw) * d);
-    pc.lookAt(hp.x, hp.y - headSize * 0.32, hp.z);
+    const [rise,width] = frames[id] || [.15,.96];
+    hp.y += rise;
+    const yaw = BASE_YAW + (id === 'rumi' ? .53 : -.44);
+    pc.left=-width/2; pc.right=width/2; pc.top=width/2; pc.bottom=-width/2;
+    pc.near=.1; pc.far=20; pc.updateProjectionMatrix();
+    pc.position.set(hp.x+Math.sin(yaw)*5,hp.y+.39,hp.z+Math.cos(yaw)*5);
+    pc.lookAt(hp);
     renderer.clear();
     renderer.render(sc, pc);
     const cv = document.createElement('canvas'); cv.width = cv.height = S;

@@ -4,13 +4,15 @@ import * as THREE from '../../lib/three.module.min.js';
 
 function jointGeometry(source, pivot) {
   const attrs = ['position', 'normal', 'color'];
+  if (source.hasAttribute('uv')) attrs.push('uv');
+  const sizes = attrs.map(name => source.getAttribute(name).itemSize);
   const data = attrs.map(name => source.getAttribute(name).array);
-  const out = [[], [], []], weights = [], indices = [];
+  const out = attrs.map(() => []), weights = [], indices = [];
   function vertex(i, j = i, t = 0) {
     for (let a = 0; a < data.length; a++) {
-      for (let axis = 0; axis < 3; axis++) {
-        const v = data[a][i * 3 + axis];
-        out[a].push(v + t * (data[a][j * 3 + axis] - v));
+      for (let axis = 0; axis < sizes[a]; axis++) {
+        const v = data[a][i * sizes[a] + axis];
+        out[a].push(v + t * (data[a][j * sizes[a] + axis] - v));
       }
     }
     const y = out[0][out[0].length - 2];
@@ -34,7 +36,7 @@ function jointGeometry(source, pivot) {
     seam(a,b); vertex(c); seam(a,c);
   }
   const geo = new THREE.BufferGeometry();
-  attrs.forEach((name, i) => geo.setAttribute(name, new THREE.Float32BufferAttribute(out[i], 3)));
+  attrs.forEach((name, i) => geo.setAttribute(name, new THREE.Float32BufferAttribute(out[i], sizes[i])));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
   return geo;

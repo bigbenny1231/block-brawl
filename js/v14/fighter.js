@@ -7,6 +7,8 @@ import { applyStrikeBody, motionFor, strikeShape } from '../v12/combat-motion.js
 import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../v13/articulation.js';
 
 import { sculptBox, dressMiner, inkCostume } from './sculpt.js';
+import { wardrobeFor } from './costumes.js';
+import { costumeTexture } from './scenery.js';
 import { shadeCostume } from '../v13/shading.js';
 
 export const DT = 1 / 60;
@@ -85,7 +87,12 @@ export class Fighter {
     this.motion = motionFor(this.c);
     this.baseSize = cos.size || 1; this.size = this.baseSize;
     this.buffs = { power: 0, speed: 0, giant: 0, star: 0, hammer: 0, barrier: 0 }; this.held = null;
-    this.rig = buildChar(charId, cos, sculptBox);
+    this.rig = buildChar(charId, cos, sculptBox, wardrobeFor(this.c));
+    const fabric = costumeTexture();
+    if (fabric) {
+      this.rig.mats.matte.map = fabric;
+      this.rig.mats.metal.map = fabric;
+    }
     if (charId === 'blockjack') dressMiner(this.rig);
     this.rig.mats.matte.envMapIntensity = 0.48;
     this.rig.mats.metal.metalness = 0.68;
@@ -958,6 +965,20 @@ export class Fighter {
     const spinY = st === 'special' && this.id === 'bristle' && this.spec === 'up' ? f * 0.7 : p.spinY;
     r.face.rotation.y = A.yaw + this.facing * spinY;
     if (r.cape) r.cape.rotation.x = 0.12 + Math.max(0, Math.abs(this.vx) * 0.05) + (this.grounded ? 0 : 0.35) + Math.sin(time * 4) * 0.04;
+    for (const { hinge, motion } of r.accessories) {
+      if (motion === 'wheel') {
+        hinge.rotation.x += this.vx * this.facing * dt / (0.207 * this.size);
+        continue;
+      }
+      if (this.game.reducedMotion) continue;
+      const drive = clamp(this.vx * this.facing / c.run, -1, 1);
+      const flutter = Math.sin(time * (motion === 'tongue' ? 7 : 4) + this.slot);
+      const trailing = motion === 'plume' ? -0.35 : motion === 'tongue' ? -0.19 : 0.48;
+      const rise = clamp(this.vy / 24, -1, 1);
+      const response = 1 - Math.exp(-dt * 9);
+      hinge.rotation.x = lerp(hinge.rotation.x, trailing * (drive + rise * 0.4) + flutter * 0.045, response);
+      hinge.rotation.z = lerp(hinge.rotation.z, p.hy * -0.23 + flutter * 0.032, response);
+    }
     // squash
     A.squash = lerp(A.squash, 1, 1 - Math.exp(-dt * 12));
     const crouch = p.crouch * 0.16;
