@@ -1,11 +1,30 @@
-const CACHE = 'bb-v13';
-const PREVIOUS_CACHE = 'bb-v12';
+const CACHE = 'bb-v14';
+const PREVIOUS_CACHE = 'bb-v13';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope);
-const entry = 'js/v13/main.js';
+const entry = 'js/v14/main.js';
 const assets = [
   'index.html', 'css/style.css?v=9', 'css/v12-combat.css', 'manifest.json',
-  entry, 'js/v13/combat-fx.js', 'js/v12/combat-motion.js', 'js/v13/fighter.js', 'js/v13/articulation.js', 'js/v13/shading.js', 'js/v13/input.js',
+  'js/v14/stages.js', 'js/v14/scenery.js', 'js/v14/sculpt.js',
+  'art/v14/castle-vista.webp',
+  'art/v14/castle-wall.webp',
+  'art/v14/loop-vista.webp',
+  'art/v14/loop-wall.webp',
+  'art/v14/nether-vista.webp',
+  'art/v14/nether-wall.webp',
+  'art/v14/overworld-vista.webp',
+  'art/v14/overworld-wall.webp',
+  'art/v14/rooftops-vista.webp',
+  'art/v14/rooftops-wall.webp',
+  'art/v14/stadium-vista.webp',
+  'art/v14/timber-wall.webp',
+  'art/v14/castle-deck.webp',
+  'art/v14/loop-deck.webp',
+  'art/v14/nether-deck.webp',
+  'art/v14/overworld-deck.webp',
+  'art/v14/rooftops-deck.webp',
+  'art/v14/timber-deck.webp',
+  entry, 'js/v13/combat-fx.js', 'js/v12/combat-motion.js', 'js/v14/fighter.js', 'js/v13/articulation.js', 'js/v13/shading.js', 'js/v13/input.js',
   'js/v11/audio.js', 'js/v11/fx.js',
   'js/v11/roster-moves.js', 'js/v11/shell-kings.js', 'js/v11/specials.js',
   'js/ai.js', 'js/cartoon-fighters.js', 'js/characters.js', 'js/demon-hunters.js',

@@ -8,6 +8,7 @@ const _c = new THREE.Color();
 export const BASE_YAW = Math.PI / 2 - 0.52;
 
 let CUR_XF = null;
+let boxShape = null;
 function paint(geo, color, jitter = 0.05, glow = 1) {
   const n = geo.attributes.position.count;
   const arr = new Float32Array(n * 3);
@@ -45,7 +46,7 @@ class P {
   constructor() { this.m = []; this.k = []; this.g = []; }
   _push(g, kind) { (kind === 'metal' ? this.k : kind === 'glow' ? this.g : this.m).push(g); return this; }
   box(w, h, d, x, y, z, col, o = {}) {
-    const g = new THREE.BoxGeometry(w, h, d);
+    const g = boxShape ? boxShape(w, h, d) : new THREE.BoxGeometry(w, h, d);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
     paint(g, col, o.j ?? 0.05, o.glow || 1);
@@ -529,14 +530,15 @@ function buildHat(id, mats) {
   return p.mesh(mats);
 }
 
-export function buildChar(id, cos = {}) {
+export function buildChar(id, cos = {}, shape = null) {
   const mats = makeMats();
   const c = CHARS[id];
   const pal = PALETTES[cos.skin] && PALETTES[cos.skin].fn;
   const keep = new Set((c.keep || []).map(k => k.toLowerCase()));
   CUR_XF = pal ? (col, hex, isGlow) => { if (!keep.has(hex) && !isGlow) pal(col); } : null;
   let rig;
-  try { rig = c.build(mats); } finally { CUR_XF = null; }
+  boxShape = shape;
+  try { rig = c.build(mats); } finally { CUR_XF = null; boxShape = null; }
   rig.mats = mats;
   if (cos.hat && cos.hat !== 'none') {
     const hat = buildHat(cos.hat, mats);
