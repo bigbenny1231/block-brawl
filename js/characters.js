@@ -10,11 +10,11 @@ export const BASE_YAW = Math.PI / 2 - 0.52;
 let CUR_XF = null;
 let boxShape = null;
 let costume = null;
-function paint(geo, color, jitter = 0.05, glow = 1) {
+function paint(geo, color, jitter = 0.05, glow = 1, painted = false) {
   const n = geo.attributes.position.count;
   const arr = new Float32Array(n * 3);
   _c.set(color);
-  if (CUR_XF) CUR_XF(_c, String(color).toLowerCase(), glow > 1);
+  if (CUR_XF && !painted) CUR_XF(_c, String(color).toLowerCase(), glow > 1);
   const j = 1 + (Math.random() * 2 - 1) * jitter;
   for (let i = 0; i < n; i++) {
     arr[i * 3] = _c.r * j * glow; arr[i * 3 + 1] = _c.g * j * glow; arr[i * 3 + 2] = _c.b * j * glow;
@@ -28,7 +28,11 @@ export function mergeGeos(geos) {
   let total = 0; ng.forEach(g => (total += g.attributes.position.count));
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
   const textured = ng.some(g => g.hasAttribute('costumeUV'));
-  const uv = textured ? new Float32Array(total * 2).fill(0.125) : null;
+  const uv = textured ? new Float32Array(total * 2) : null;
+  if (uv) {
+    // Unpainted fittings sample the neutral tile.
+    for (let i=0; i<uv.length; i+=2) { uv[i]=.0625; uv[i+1]=.9375; }
+  }
   let o = 0;
   for (const g of ng) {
     const c = g.attributes.position.count;
@@ -56,7 +60,7 @@ class P {
   get detailed() { return Boolean(costume); }
   _push(g, kind) { (kind === 'metal' ? this.k : kind === 'glow' ? this.g : this.m).push(g); return this; }
   box(w, h, d, x, y, z, col, o = {}) {
-    const g = boxShape ? boxShape(w, h, d) : new THREE.BoxGeometry(w, h, d);
+    const g = costume?.shape?.(w,h,d,col) || (boxShape ? boxShape(w, h, d) : new THREE.BoxGeometry(w, h, d));
     if (costume && o.kind !== 'glow') costume.surface(g, col, o);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
@@ -67,7 +71,7 @@ class P {
     if (costume && o.kind !== 'glow') costume.surface(g, col, o);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
-    paint(g, col, o.j ?? 0.03, o.glow || 1);
+    paint(g, col, o.j ?? 0.03, o.glow || 1, o.paintTile !== undefined);
     return this._push(g, o.kind);
   }
   mesh(mats) {
@@ -374,6 +378,18 @@ export const CHAR_ORDER = ['blockjack', 'bristle', 'voidwalker', 'gogo', 'malgor
 // ---------------------------------------------------------------- v2 helpers
 // fill the surface of a box with voxel cells of mixed palette colours (creeper/golem textures)
 function voxFill(P_, w, h, d, x, y, z, pal, cell = 0.125, kind) {
+  if (P_.detailed) {
+    // Broad cut blocks leave room for the carved face and vines to read in combat.
+    const layers = h > w * 1.5 ? 3 : 2;
+    for (let i = 0; i < layers; i++) {
+      const bottom = y - h / 2 + i * h / layers;
+      const taper = i === layers - 1 ? .96 : 1;
+      P_.box(w*taper, h/layers+.004, d*taper, x, bottom+h/(2*layers), z, pal[i%pal.length], {kind});
+      P_.box(w*.19,h/layers*.42,.018,x+w*(i%2 ? -.30 : .29),bottom+h/layers*.56,z+d*taper*.5,
+        pal[(i+2)%pal.length], {kind,rz:i%2 ? .19 : -.13});
+    }
+    return P_;
+  }
   const nx = Math.max(1, Math.round(w / cell)), ny = Math.max(1, Math.round(h / cell)), nz = Math.max(1, Math.round(d / cell));
   const cx = w / nx, cy = h / ny, cz = d / nz;
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
@@ -460,13 +476,14 @@ function buildPipper(mats) {
     .geo(new THREE.CylinderGeometry(0.315, 0.3, 0.38, 14), 0, 0.2, 0, blue, { j: 0.01 })
     .box(0.26, 0.2, 0.05, 0, 0.42, 0.28, blue).box(0.06, 0.32, 0.04, 0.14, 0.52, 0.24, blue, { rx: -0.25 }).box(0.06, 0.32, 0.04, -0.14, 0.52, 0.24, blue, { rx: -0.25 })
     .geo(new THREE.SphereGeometry(0.04, 8, 6), 0.13, 0.4, 0.31, '#ffd23a', { kind: 'metal' }).geo(new THREE.SphereGeometry(0.04, 8, 6), -0.13, 0.4, 0.31, '#ffd23a', { kind: 'metal' });
+  const brimLift = torso.detailed ? .115 : 0;
   const head = new P().geo(new THREE.SphereGeometry(0.3, 16, 12), 0, 0.28, 0, skin, { j: 0.01 })
     .geo(new THREE.SphereGeometry(0.11, 10, 8), 0, 0.24, 0.3, '#f0a070', { j: 0 })
     .box(0.34, 0.08, 0.1, 0, 0.14, 0.27, '#1a1008').box(0.1, 0.06, 0.08, 0.17, 0.12, 0.24, '#1a1008', { rz: 0.4 }).box(0.1, 0.06, 0.08, -0.17, 0.12, 0.24, '#1a1008', { rz: -0.4 })
     .box(0.06, 0.1, 0.02, 0.08, 0.36, 0.28, white).box(0.06, 0.1, 0.02, -0.08, 0.36, 0.28, white).box(0.035, 0.07, 0.025, 0.08, 0.35, 0.285, '#2040a0').box(0.035, 0.07, 0.025, -0.08, 0.35, 0.285, '#2040a0')
-    .geo(new THREE.SphereGeometry(0.31, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.33, -0.01, red, { j: 0.01 })
-    .geo(new THREE.CylinderGeometry(0.22, 0.24, 0.04, 16), 0, 0.33, 0.24, red, { rx: 0.15 })
-    .geo(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 16), 0, 0.48, 0.25, white, { rx: Math.PI / 2 - 0.6 })
+    .geo(new THREE.SphereGeometry(0.31, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.33 + brimLift, -0.01, red, { j: 0.01 })
+    .geo(new THREE.CylinderGeometry(0.22, 0.24, 0.04, 16), 0, 0.33 + brimLift, 0.22, red, { rx: 0.15 })
+    .geo(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 16), 0, 0.48 + brimLift, 0.25, white, { rx: Math.PI / 2 - 0.6 })
     .box(0.36, 0.1, 0.2, 0, 0.3, -0.18, brown);
   const mkArm = A => A.geo(new THREE.CylinderGeometry(0.08, 0.08, 0.36, 8), 0, -0.16, 0, red).geo(new THREE.SphereGeometry(0.11, 10, 8), 0, -0.38, 0, white);
   const armR = mkArm(new P()), armL = mkArm(new P());

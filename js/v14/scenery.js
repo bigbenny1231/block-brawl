@@ -22,7 +22,7 @@ export async function loadArt() {
   names.push('costume-materials', 'stadium-vista', 'timber-wall', 'timber-deck');
   await Promise.all(names.map(async name => {
     const texture = await loader.loadAsync(artURL(name));
-    texture.colorSpace = name === 'costume-materials' ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     art.set(name, texture);
   }));

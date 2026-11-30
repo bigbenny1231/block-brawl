@@ -2,6 +2,8 @@
 // builder batches these pieces with the body, including its palette and skin weights.
 import * as THREE from '../../lib/three.module.min.js';
 
+import { modelTorso, organicBox, paintedFace } from './hero-sculpt.js';
+
 const metal = { kind: 'metal' }, glow = { kind: 'glow', glow: 1.32 };
 const sides = [-1, 1];
 const brass = '#e7b458', bone = '#f0dfbe', ink = '#252339';
@@ -14,6 +16,7 @@ const surfaces = {
   rivet: tech, brimshell: scales, nebulo: shell,
 };
 function tileFor(c, color, options) {
+  if (options.paintTile !== undefined) return options.paintTile;
   if (options.tile !== undefined) return options.tile;
   const look = c.look;
   if (look) {
@@ -45,8 +48,8 @@ function surface(geometry, tile) {
       u = nx > ny && nx > nz ? z : x;
       v = ny > nx && ny > nz ? z : y;
     } else { u = uv.getX(i); v = uv.getY(i); }
-    mapped[2*i] = (tile % 4 + 0.04 + THREE.MathUtils.clamp(u, 0, 1) * 0.92) / 4;
-    mapped[2*i+1] = (3 - Math.floor(tile / 4) + 0.04 + THREE.MathUtils.clamp(v, 0, 1) * 0.92) / 4;
+    mapped[2*i] = (tile % 8 + 0.04 + THREE.MathUtils.clamp(u, 0, 1) * 0.92) / 8;
+    mapped[2*i+1] = (7 - Math.floor(tile / 8) + 0.04 + THREE.MathUtils.clamp(v, 0, 1) * 0.92) / 8;
   }
   geometry.setAttribute('costumeUV', new THREE.BufferAttribute(mapped, 2));
 }
@@ -122,6 +125,19 @@ function flower(part,x,y,z,r,petals,middle) {
   oval(part,x,y,z+r*.22,r*.41,r*.41,r*.36,middle);
 }
 
+function reptileFace(head,scale,baby) {
+  for(const side of sides){
+    const orb=(x,y,z,w,h,d,tint,opts)=>oval(head,side*x*scale,y*scale,z*scale,w*scale,h*scale,d*scale,tint,opts);
+    orb(.193,.417,.346,.084,baby?.053:.043,.035,'#f8d880',{rz:side*(baby?.05:.18)});
+    orb(.17,.417,.378,.024,.034,.012,'#302736');
+    orb(.176,.432,.391,.009,.008,.004,'#fff5cb');
+    orb(.158,.334,.65,.042,.021,.019,'#214e3c',{rz:side*.33});
+    orb(.231,.297,.471,.082,.072,.126,'#3a7953');
+    for(let i=0;i<3;i++)orb(.235-i*.033,.311+i*.013,.551+i*.023,.012,.008,.009,'#69a268');
+    const tooth=new THREE.ConeGeometry(.037*scale,.126*scale,9);
+    tooth.rotateZ(Math.PI+side*.13);head.geo(tooth,side*.184*scale,.229*scale,.618*scale,bone);
+  }
+}
 const designs = {
   blockjack({head,torso,weapon,armL,armR}, attach) {
     for(const s of sides) {
@@ -212,7 +228,7 @@ const designs = {
       mirrored(head,s,[[.013,.162,.32,.037],[.085,.14,.329,.055],[.148,.14,.32,.045],[.213,.192,.27,.010]],'#35212a',{tile:hair});
       oval(head,s*.278,.24,-.006,.063,.092,.072,'#edb183');
     }
-    badge(head,0,.505,.274,.059,'#d33232');
+    badge(head,0,.620,.274,.059,'#d33232');
     plate(torso,[[-.13,.35],[.13,.35],[.12,.19],[0,.145],[-.12,.19]],.294,.04,'#4766be');
     for(const leg of [legL,legR]) oval(leg,0,-.471,.097,.14,.105,.176,'#774530',{tile:leather});
   },
@@ -243,7 +259,7 @@ const designs = {
     }
     oval(head,0,.33,-.075,.268,.225,.24,'#395753');
     for(const s of sides) mirrored(head,s,[[.015,.46,.22,.066],[.19,.43,.236,.067],[.25,.30,.196,.04],[.23,.14,.14,.014]],'#547266');
-    plate(torso,[[-.33,.78],[.26,.81],[.22,.68],[-.06,.49],[-.20,.34],[-.32,.47]],.115,.052,'#557566');
+    plate(torso,[[-.33,.78],[.13,.80],[.05,.72],[-.15,.59],[-.21,.39],[-.31,.48]],.115,.052,'#557566');
     sweep(torso,[[-.18,.18,-.15,.085],[.22,.78,-.22,.103]],'#865739',{tile:leather});
     for(let i=0;i<3;i++) {
       const x=.13+i*.063,y=.94+(i%2)*.10;
@@ -294,6 +310,7 @@ const designs = {
     for(const a of [armL,armR]) shoulder(a,.29,.22,.255,'#632343',{tile:lava});
   },
   cinderback({head,torso,weapon,armL,armR}, attach) {
+    reptileFace(head,1,false);
     plate(head,[[-.42,.48],[-.45,.72],[-.22,.64],[0,.86],[.20,.65],[.46,.73],[.42,.48]],.18,.09,'#423f70');
     sweep(head,[[-.41,.71,.27,.024],[-.23,.65,.30,.021],[0,.846,.29,.026],[.22,.65,.30,.022],[.44,.72,.27,.018]],brass,metal);
     sweep(attach('head',[-.30,.64,-.03],'plume'),[[-.30,.64,-.03,.067],[-.44,.80,-.09,.104],[-.56,.91,-.18,.065],[-.64,.94,-.25,0]],'#bc4b53');
@@ -302,6 +319,7 @@ const designs = {
     ring(weapon,0,0,.12,.152,.024,brass,{ry:Math.PI/2,...metal});
   },
   skiff({head,torso}) {
+    reptileFace(head,.79,true);
     oval(head,0,.474,-.13,.274,.209,.228,'#c6b9d4');
     for(let i=0;i<9;i++){const a=(i-4)*.35;oval(head,Math.sin(a)*.271,.405+Math.cos(a)*.178,.125,.065,.065,.041,i%2?'#f2b4c9':'#ffe2df');}
     for(const s of sides) {
@@ -368,34 +386,15 @@ const designs = {
 // icon scale. The hair part, ear jewelry and costume silhouette are per singer.
 function idolFace({head}, c) {
   const l=c.look, h=c.h*.208, w=(l.frame*.72+.1)*.5;
-  const rings=[[.01,.34,.52],[.10,.72,.76],[.28,.92,.94],[.49,1,1],[.75,.96,.98],[.94,.76,.78],[1,.36,.48]];
-  const geo=new THREE.LatheGeometry(rings.map(([y,width])=>new THREE.Vector2(width,h*y)),12);
-  const pos=geo.attributes.position;
-  for(let i=0;i<pos.count;i++){
-    const row=rings[i%rings.length];
-    pos.setXYZ(i,pos.getX(i)*w,pos.getY(i),pos.getZ(i)*.203*row[2]/row[1]);
-  }
-  geo.computeVertexNormals();head.geo(geo,0,0,0,l.skin);
+  paintedFace(head,c);
   oval(head,0,h*.79,-.045,w*1.055,h*.35,.205,l.hair,{tile:hair});
   oval(head,0,h*.57,-.105,w*.98,h*.43,.153,l.shade,{tile:hair});
-  oval(head,0,h*.39,.194,.034,.051,.044,l.skin);
-  sweep(head,[[-.046,h*.216,.181,.007],[-.01,h*.208,.194,.012],[.025,h*.211,.193,.010],[.054,h*.228,.181,.003]],l.lips);
   for(const s of sides) {
     mirrored(head,s,[[w*.58,h*.93,-.05,.082],[w*.87,h*.74,-.064,.067],[w*.94,h*.52,-.068,.047],[w*.89,h*.40,-.045,.008]],l.shade,{tile:hair});
     if(c.id==='rumi'||!l.hunter) {
       mirrored(head,s,[[w*.68,h*.44,.139,.008],[w*.76,h*.39,.136,.007],[w*.73,h*.35,.138,.003]],c.fx[1],glow);
     }
     oval(head,s*w*.966,h*.43,-.007,.046,.061,.037,l.skin);
-    if(c.id!=='mystery'){
-      const x=w*.41;
-      const eyeY=h*.546;
-      oval(head,s*x,eyeY,.177,.066,.034,.035,'#fff7e9',{ry:s*.35,rz:s*.10});
-      oval(head,s*x,eyeY,.209,.027,.031,.011,l.eyes);
-      oval(head,s*x-.001,eyeY,.219,.014,.023,.007,ink);
-      oval(head,s*x-.008,eyeY+.013,.225,.008,.008,.004,'#fff7e9');
-      mirrored(head,s,[[x-.056,eyeY+.005,.208,.006],[x-.009,eyeY+.034,.211,.010],[x+.037,eyeY+.028,.195,.010],[x+.070,eyeY+.038,.176,.002]],l.shade);
-      mirrored(head,s,[[x-.052,h*.654,.202,.011],[x+.007,h*.683,.199,.015],[x+.052,h*.693,.172,.004]],l.shade);
-    }
     ring(head,s*w,h*.308,.012,.033,.010,l.trim,{ry:.23*s,...metal});
   }
 }
@@ -416,8 +415,12 @@ function idolCostume(def,c,attach) {
   const {head,torso,armL,armR,legL,legR}=def, l=c.look;
   const h=c.h*.208, top=def.neckY-def.hipY, z=l.frame*.275+.014;
   idolFace(def,c);
-  for(const arm of [armL,armR]) {
-    oval(arm,-.042,def.handY-.009,.088,.047,.05,.037,l.skin);
+  for(const [arm,side] of [[armL,1],[armR,-1]]) {
+    const handWidth=l.frame*.33;
+    oval(arm,-side*.076,def.handY+.012,.074,.039,.050,.040,l.skin,{rz:side*.35});
+    for(let i=0;i<3;i++){
+      oval(arm,side*handWidth*(i-1)*.25,def.handY-.029,.079,.025,.035,.028,l.skin);
+    }
   }
   for(const leg of [legL,legR]) {
     oval(leg,0,-def.hipY+.078,.078,l.frame*.215,.073,l.frame*.235,l.boots,{tile:leather});
@@ -504,7 +507,14 @@ function idolCostume(def,c,attach) {
 
 export function wardrobeFor(character) {
   return {
+    shape(w,h,d,color) {
+      if (character.look && color===character.look.skin && h>.10 && h<.15 && w>.12) {
+        return new THREE.SphereGeometry(1,12,8).scale(w*.56,h*.60,d*.55);
+      }
+      return organicBox(character.id,w,h,d,color);
+    },
     dress(definition,attach) {
+      modelTorso(definition,character);
       if (character.look) idolCostume(definition,character,attach);
       else designs[character.id]?.(definition,attach);
     },

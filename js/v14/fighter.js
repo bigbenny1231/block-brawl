@@ -7,6 +7,8 @@ import { applyStrikeBody, motionFor, strikeShape } from '../v12/combat-motion.js
 import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../v13/articulation.js';
 
 import { sculptBox, dressMiner, inkCostume } from './sculpt.js';
+import { colorPaintedKit } from './hero-sculpt.js';
+import { signatureGuard, signatureStrike } from './hero-motion.js';
 import { wardrobeFor } from './costumes.js';
 import { costumeTexture } from './scenery.js';
 import { shadeCostume } from '../v13/shading.js';
@@ -99,6 +101,7 @@ export class Fighter {
     this.rig.mats.metal.roughness = 0.34;
     shadeCostume(this.rig, charId);
     lightCostume(this.rig, this.c.fx[1]);
+    colorPaintedKit(this.rig, cos.skin);
     if (!game.portrait) articulate(this.rig);
     inkCostume(this.rig);
     this.color = PCOLORS[slot];
@@ -836,6 +839,7 @@ export class Fighter {
         P.aRz = -0.15 - breathe * 0.05; P.aLz = 0.15 + breathe * 0.05; P.aRx = -0.25; P.aLx = 0.1; P.hx = 0.05; bob = breathe * 0.04;
         if (st === 'idle') {
           readyPose(P, this, breathe);
+          signatureGuard(P, c.id, breathe);
           bob = breathe * 0.016;
         }
         if (st === 'landing') {
@@ -955,7 +959,7 @@ export class Fighter {
     r.armR.rotation.set(p.aRx, p.shoulderYaw, -0.08 + p.aRz);
     r.armL.rotation.set(p.aLx, 0, 0.08 + p.aLz);
     r.hips.rotation.set(p.hx, p.hy * A.yaw / BASE_YAW, -p.lean * A.yaw / BASE_YAW);
-    r.head.rotation.set(p.hd, -p.hy * 0.38, p.lean * 0.28);
+    r.head.rotation.set(p.hd, -p.hy * 0.38 - A.yaw * (st === "idle" ? .20 : .075), p.lean * 0.28);
     if (r.elbowR) r.elbowR.rotation.x = p.eR;
     if (r.elbowL) r.elbowL.rotation.x = p.eL;
     if (r.kneeR) r.kneeR.rotation.x = p.kR;
@@ -1078,6 +1082,7 @@ export class Fighter {
       P.eL -= 0.50 * chamber; P.aLz += 0.44 * extension; P.wrist -= 0.15 * extension;
     }
     applyStrikeBody(P, strikeShape(key), wind * (1 - drive), drive, follow, recover, style);
+    signatureStrike(P, this.c.id, key, chamber, extension);
   }
   phasePose(P, pA, pB, f, f0, f1, t) {
     let from, to, k;
