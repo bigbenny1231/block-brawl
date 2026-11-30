@@ -50,6 +50,9 @@ function fittings(part,material,pieces) {
     const g=sculptBox(w,h,d); g.rotateZ(angle); g.translate(x,y,z);
     const col=new THREE.Color(tint), data=new Float32Array(g.attributes.position.count*3);
     for(let i=0;i<data.length;i+=3) col.toArray(data,i);
+    const uv=new Float32Array(g.attributes.position.count*2);
+    for(let i=0;i<uv.length;i+=2){uv[i]=.0625;uv[i+1]=.9375;}
+    g.setAttribute('costumeUV',new THREE.BufferAttribute(uv,2));
     g.setAttribute('color',new THREE.BufferAttribute(data,3)); return g;
   });
   if(existing){

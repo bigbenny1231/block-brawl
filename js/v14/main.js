@@ -174,7 +174,7 @@ function layoutShowCam() {
   if (!showPuppet) return;
   const h = showPuppet.h + 0.46;
   const portrait = innerHeight > innerWidth;
-  const dist = h * 2.7 + 3.2;
+  const dist = showMode === 'select' && !portrait ? h * 2.24 + 2.68 : h * 2.7 + 3.2;
   showCam.position.set(0.6, h * 0.55 + 0.6, dist);
   showCam.lookAt(0, h * 0.52, 0);
   const w = innerWidth, hh = innerHeight;
@@ -248,7 +248,7 @@ async function makePortraits() {
     const hp = new THREE.Vector3(); p.rig.head.getWorldPosition(hp);
     const [rise,width] = frames[id] || [.15,.96];
     hp.y += rise;
-    const yaw = BASE_YAW + (id === 'rumi' ? .53 : -.44);
+    const yaw = BASE_YAW + (CHARS[id].look ? -.48 : -.44);
     pc.left=-width/2; pc.right=width/2; pc.top=width/2; pc.bottom=-width/2;
     pc.near=.1; pc.far=20; pc.updateProjectionMatrix();
     pc.position.set(hp.x+Math.sin(yaw)*5,hp.y+.39,hp.z+Math.cos(yaw)*5);
