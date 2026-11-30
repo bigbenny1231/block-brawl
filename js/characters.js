@@ -584,6 +584,7 @@ export function buildChar(id, cos = {}, shape = null, wardrobe = null) {
   costume = wardrobe;
   try { rig = c.build(mats); } finally { CUR_XF = null; boxShape = null; costume = null; }
   rig.mats = mats;
+  wardrobe?.fitHeads?.(rig,c,cos);
   if (cos.hat && cos.hat !== 'none') {
     let hat;
     costume = wardrobe;

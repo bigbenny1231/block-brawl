@@ -147,7 +147,7 @@ export function paintedFace(head,c){
   head.geo(loft(w*2,h,.414,rows,Math.PI/2,Math.PI*1.5,1),0,0,0,l.skin);
 }
 const lutCache=new Map();
-function paletteMap(skin){
+export function paletteMap(skin){
   if(lutCache.has(skin))return lutCache.get(skin);
   const n=16,data=new Uint8Array(n*n*n*4),col=new THREE.Color(),fn=PALETTES[skin].fn;
   for(let z=0;z<n;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){

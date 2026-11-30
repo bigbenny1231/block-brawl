@@ -8,7 +8,7 @@ import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../
 
 import { sculptBox, dressMiner, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
-import { signatureGuard, signatureStrike } from './hero-motion.js';
+import { signatureGuard, signatureStrike, carryStride } from './hero-motion.js';
 import { wardrobeFor } from './costumes.js';
 import { costumeTexture } from './scenery.js';
 import { shadeCostume } from '../v13/shading.js';
@@ -864,6 +864,7 @@ export class Fighter {
         const speed = Math.min(1.15, Math.abs(this.vx) / c.run);
         const phase = lerp(this.prior.stride, this.stridePhase, alpha);
         stridePose(P, this, phase, speed);
+        carryStride(P, this, phase, speed);
         bob = 0.035 * Math.abs(Math.cos(phase)) * speed;
         rate = 38;
         break;
@@ -959,12 +960,16 @@ export class Fighter {
     r.armR.rotation.set(p.aRx, p.shoulderYaw, -0.08 + p.aRz);
     r.armL.rotation.set(p.aLx, 0, 0.08 + p.aLz);
     r.hips.rotation.set(p.hx, p.hy * A.yaw / BASE_YAW, -p.lean * A.yaw / BASE_YAW);
-    r.head.rotation.set(p.hd, -p.hy * 0.38 - A.yaw * (st === "idle" ? .20 : .075), p.lean * 0.28);
+    r.head.rotation.set(p.hd, -p.hy * 0.38 - A.yaw * (st === 'idle' ? .32 : .16), p.lean * 0.28);
     if (r.elbowR) r.elbowR.rotation.x = p.eR;
     if (r.elbowL) r.elbowL.rotation.x = p.eL;
     if (r.kneeR) r.kneeR.rotation.x = p.kR;
     if (r.kneeL) r.kneeL.rotation.x = p.kL;
     r.weapon.rotation.x = p.wrist;
+    const planted=this.grounded && (st==='idle'||st==='attack'||st==='crouch');
+    const spread=planted ? .055+.105*c.weight+.11*p.crouch : .025;
+    r.legR.rotation.z=lerp(r.legR.rotation.z,-spread,k);
+    r.legL.rotation.z=lerp(r.legL.rotation.z,spread,k);
     r.legL.rotation.x = p.lLx; r.legR.rotation.x = p.lRx;
     const spinY = st === 'special' && this.id === 'bristle' && this.spec === 'up' ? f * 0.7 : p.spinY;
     r.face.rotation.y = A.yaw + this.facing * spinY;
