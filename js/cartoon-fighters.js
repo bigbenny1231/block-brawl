@@ -175,7 +175,7 @@ export function buildTwinRacers(P, assemble, mats, h) {
   }
   const arm = () => new P().box(0.142, 0.24, 0.14, 0, -0.075, 0.064, skin, { rx: -0.79 })
     .box(0.145, 0.10, 0.142, 0, -0.139, 0.162, '#efa957');
-  for (const x of [-0.478, 0.478]) {
+  if (!torso.detailed) for (const x of [-0.478, 0.478]) {
     for (const z of [-0.468, 0.458]) torso.box(0.206, 0.34, 0.32, x, -0.256, z, charcoal)
       .box(0.223, 0.18, 0.17, x, -0.255, z, '#8e91a5', METAL)
       .box(0.232, 0.082, 0.083, x, -0.255, z, trim, METAL);

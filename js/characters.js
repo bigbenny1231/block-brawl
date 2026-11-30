@@ -8,6 +8,8 @@ const _c = new THREE.Color();
 export const BASE_YAW = Math.PI / 2 - 0.52;
 
 let CUR_XF = null;
+let boxShape = null;
+let costume = null;
 function paint(geo, color, jitter = 0.05, glow = 1) {
   const n = geo.attributes.position.count;
   const arr = new Float32Array(n * 3);
@@ -25,33 +27,44 @@ export function mergeGeos(geos) {
   const ng = geos.map(g => (g.index ? g.toNonIndexed() : g));
   let total = 0; ng.forEach(g => (total += g.attributes.position.count));
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  const textured = ng.some(g => g.hasAttribute('costumeUV'));
+  const uv = textured ? new Float32Array(total * 2).fill(0.125) : null;
   let o = 0;
   for (const g of ng) {
     const c = g.attributes.position.count;
     pos.set(g.attributes.position.array, o * 3);
     nor.set(g.attributes.normal.array, o * 3);
     col.set(g.attributes.color.array, o * 3);
+    if (uv && g.attributes.costumeUV) uv.set(g.attributes.costumeUV.array, o * 2);
     o += c;
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (uv) {
+    const attribute = new THREE.BufferAttribute(uv, 2);
+    out.setAttribute('costumeUV', attribute);
+    out.setAttribute('uv', attribute);
+  }
   out.computeBoundingSphere();
   return out;
 }
 
 class P {
   constructor() { this.m = []; this.k = []; this.g = []; }
+  get detailed() { return Boolean(costume); }
   _push(g, kind) { (kind === 'metal' ? this.k : kind === 'glow' ? this.g : this.m).push(g); return this; }
   box(w, h, d, x, y, z, col, o = {}) {
-    const g = new THREE.BoxGeometry(w, h, d);
+    const g = boxShape ? boxShape(w, h, d) : new THREE.BoxGeometry(w, h, d);
+    if (costume && o.kind !== 'glow') costume.surface(g, col, o);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
     paint(g, col, o.j ?? 0.05, o.glow || 1);
     return this._push(g, o.kind);
   }
   geo(g, x, y, z, col, o = {}) {
+    if (costume && o.kind !== 'glow') costume.surface(g, col, o);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
     paint(g, col, o.j ?? 0.03, o.glow || 1);
@@ -79,6 +92,12 @@ function makeMats() {
 
 // Assemble a rig. All coordinates in world units with feet at y=0.
 function assemble(def, mats) {
+  const fittings = [];
+  if (costume) costume.dress(def, (parent, pivot, motion) => {
+    const builder = new P();
+    fittings.push({ parent, pivot, motion, builder });
+    return builder;
+  });
   const root = new THREE.Group();
   const spin = new THREE.Group(); spin.position.y = def.h / 2; root.add(spin);
   const inner = new THREE.Group(); inner.position.y = -def.h / 2; spin.add(inner);
@@ -99,7 +118,15 @@ function assemble(def, mats) {
   legL.add(def.legL.mesh(mats));
   let cape = null;
   if (def.cape) { cape = new THREE.Group(); cape.position.set(0, def.capeY - def.hipY, def.capeZ); hips.add(cape); cape.add(def.cape.mesh(mats)); }
-  return { root, spin, inner, face, hips, torso, head, armR, armL, weapon, legR, legL, cape, mats, h: def.h };
+  const accessories = fittings.map(({ parent, pivot, motion, builder }) => {
+    const hinge = new THREE.Group(), mesh = builder.mesh(mats);
+    hinge.position.set(...pivot);
+    mesh.position.copy(hinge.position).negate();
+    hinge.add(mesh);
+    (parent === 'head' ? head : torso).add(hinge);
+    return { hinge, motion };
+  });
+  return { root, spin, inner, face, hips, torso, head, armR, armL, weapon, legR, legL, cape, accessories, mats, h: def.h };
 }
 
 // ---------------------------------------------------------------- Blockjack
@@ -456,7 +483,7 @@ function buildWebline(mats) {
   for (let i = 0; i < 4; i++) torso.box(0.31, 0.012, 0.275, 0, 0.45 + i * 0.07, 0, web);
   const head = new P().geo(new THREE.SphereGeometry(0.24, 16, 12), 0, 0.25, 0, red, { j: 0.01 });
   for (let i = 0; i < 6; i++) head.geo(new THREE.TorusGeometry(0.245, 0.006, 4, 24), 0, 0.25, 0, web, { ry: (i / 6) * Math.PI });
-  head.geo(new THREE.SphereGeometry(0.09, 10, 8), 0.09, 0.3, 0.19, '#ffffff', { kind: 'glow', glow: 1.6 }).geo(new THREE.SphereGeometry(0.09, 10, 8), -0.09, 0.3, 0.19, '#ffffff', { kind: 'glow', glow: 1.6 })
+  if (!head.detailed) head.geo(new THREE.SphereGeometry(0.09, 10, 8), 0.09, 0.3, 0.19, '#ffffff', { kind: 'glow', glow: 1.6 }).geo(new THREE.SphereGeometry(0.09, 10, 8), -0.09, 0.3, 0.19, '#ffffff', { kind: 'glow', glow: 1.6 })
     .box(0.06, 0.06, 0.06, 0.1, 0.36, 0.21, '#0a0a0a', { rz: 0.5 }).box(0.06, 0.06, 0.06, -0.1, 0.36, 0.21, '#0a0a0a', { rz: -0.5 });
   const mkArm = A => { A.box(0.15, 0.4, 0.16, 0, -0.08, 0, blue).box(0.14, 0.42, 0.15, 0, -0.45, 0, red); for (let i = 0; i < 4; i++) A.box(0.152, 0.012, 0.162, 0, -0.35 - i * 0.08, 0, web); return A; };
   const armR = mkArm(new P()), armL = mkArm(new P());
@@ -529,17 +556,21 @@ function buildHat(id, mats) {
   return p.mesh(mats);
 }
 
-export function buildChar(id, cos = {}) {
+export function buildChar(id, cos = {}, shape = null, wardrobe = null) {
   const mats = makeMats();
   const c = CHARS[id];
   const pal = PALETTES[cos.skin] && PALETTES[cos.skin].fn;
   const keep = new Set((c.keep || []).map(k => k.toLowerCase()));
   CUR_XF = pal ? (col, hex, isGlow) => { if (!keep.has(hex) && !isGlow) pal(col); } : null;
   let rig;
-  try { rig = c.build(mats); } finally { CUR_XF = null; }
+  boxShape = shape;
+  costume = wardrobe;
+  try { rig = c.build(mats); } finally { CUR_XF = null; boxShape = null; costume = null; }
   rig.mats = mats;
   if (cos.hat && cos.hat !== 'none') {
-    const hat = buildHat(cos.hat, mats);
+    let hat;
+    costume = wardrobe;
+    try { hat = buildHat(cos.hat, mats); } finally { costume = null; }
     if (hat) {
       const head = rig.head; head.updateMatrixWorld(true);
       const inv = new THREE.Matrix4().copy(head.matrixWorld).invert(), box = new THREE.Box3(), m4 = new THREE.Matrix4();
