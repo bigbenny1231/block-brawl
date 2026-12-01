@@ -42,10 +42,69 @@ function form(part,y,z,width,height,depth,rings,color,options={}){
   const g=new THREE.LatheGeometry(points,12);g.scale(width,1,depth);
   part.geo(g,0,y,z,color,options);
 }
-const upper=[[0,.12],[.04,.64],[.19,.86],[.44,.99],[.65,.88],[.84,1.10],[.97,.72],[1,.06]];
-const fore=[[0,.09],[.05,.64],[.23,.72],[.53,.97],[.73,1],[.93,.68],[1,.08]];
-const thigh=[[0,.10],[.05,.66],[.24,.79],[.53,.91],[.76,1.02],[.95,.83],[1,.08]];
-const calf=[[0,.13],[.06,.57],[.29,.63],[.58,.98],[.77,.91],[.92,.68],[1,.11]];
+// Each section describes width, depth and the fore/aft position of its center.
+// The elbow travels behind the biceps, the knee ahead of the shin and the calf
+// behind it. Continuous skin across the joints keeps the silhouette intact.
+const armSections=[
+  [-.10,.14,.19,0],[-.055,.79,.81,0],[.025,1.12,1.06,.02],
+  [.15,1.13,1.09,.04],[.26,.91,1.00,.13],[.36,.84,1.03,.17],
+  [.45,.73,.82,-.06],[.50,.69,.72,-.19],[.57,.79,.87,-.16],
+  [.66,.90,.94,-.02],[.77,.75,.81,.08],[.91,.52,.58,.13],[.98,.51,.55,.16]
+];
+const legSections=[
+  [-.04,.64,.73,-.06],[.04,.96,.99,-.08],[.16,1.02,1.13,.01],
+  [.29,.91,1.08,.11],[.41,.73,.89,.14],[.49,.69,.76,.19],
+  [.54,.63,.70,.05],[.63,.74,.92,-.15],[.71,.80,.96,-.28],
+  [.81,.60,.70,-.27],[.92,.46,.53,-.13],[.98,.46,.54,-.05]
+];
+const lithe=new Set(['voidwalker','bolt','webline','rattle','rivet']);
+function sectionMesh(part,rows,len,r,side,color,angular,options={}){
+  const count=angular?10:14,pos=[],uv=[],tri=[];
+  const pow=v=>Math.sign(v)*Math.pow(Math.abs(v),angular?.68:.91);
+  for(const [t,w,d,z] of rows){
+    for(let i=0;i<=count;i++){
+      const a=i/count*Math.PI*2, lateral=pow(Math.sin(a));
+      const sweep=Math.sin(Math.PI*Math.max(0,t))*.14;
+      pos.push(r*(w*lateral+side*sweep),-len*t,r*(z+d*pow(Math.cos(a))));
+      uv.push(i/count,1-t);
+      if(i && pos.length/3>count+1){
+        const k=pos.length/3-1;tri.push(k-count-2,k-1,k,k-count-2,k,k-count-1);
+      }
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setIndex(tri);g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+  part.geo(g,0,0,0,color,options);
+}
+function shell(part,rows,len,r,side,base,lower,cut,angular){
+  sectionMesh(part,rows.slice(0,cut+1),len,r,side,base,angular);
+  sectionMesh(part,rows.slice(cut),len,r,side,lower,angular);
+}
+// A boot last with a full heel, narrower instep and broad toe box. Cross
+// sections follow its length so the toe and sole have a flat contact patch.
+function shoeLast(part,len,r,reach,color,sole){
+  const rings=[[-.82,.47,.63],[-.69,.77,.98],[-.32,.86,1.30],
+    [.12,.89,1.19],[.55,1,.70],[.86,.94,.54],[1,.61,.44],[1.06,.02,.24]];
+  const outline=[[-.77,0],[-1,.19],[-.95,.60],[-.66,.91],[0,1],[.66,.91],[.95,.60],[1,.19],[.77,0]];
+  const pos=[],uv=[],indices=[],n=outline.length;
+  for(const [z,w,h] of rings){
+    for(let i=0;i<=n;i++){
+      const [x,y]=outline[i%n],k=pos.length/3;
+      pos.push(x*r*w,-len+r*(sole?.16*y:.14+y*h),z*(z<0?r:reach));
+      uv.push(i/n,(z+.82)/1.88);
+      if(i&&k>n)indices.push(k-n-2,k-1,k,k-n-2,k,k-n-1);
+    }
+  }
+  // Close the heel and toe using the section endpoints.
+  for(let i=1;i<n-1;i++){
+    const end=(rings.length-1)*(n+1);indices.push(0,i,i+1,end,end+i+1,end+i);
+  }
+  const g=new THREE.BufferGeometry();g.setIndex(indices);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+  part.geo(g,0,0,0,color);
+}
 const cuff=[[0,.62],[.12,1],[.29,1.04],[.84,.96],[1,.76]];
 function hand(part,side,len,r,skin,clawed){
   const y=-len;
@@ -61,12 +120,30 @@ function hand(part,side,len,r,skin,clawed){
     }
   }
 }
+function openHand(part,side,len,r,color){
+  const y=-len;
+  oval(part,0,y+.08*r,.025,r*.81,r*.95,r*.49,color);
+  oval(part,-side*r*.78,y+r*.16,r*.23,r*.30,r*.69,r*.29,color,{rz:-side*.63});
+  for(let i=0;i<4;i++){
+    const finger=(i-1.5)/1.5,extent=r*(.61+.18*Math.cos(finger*2));
+    const x=side*r*finger*.65;
+    oval(part,x,-len-r*.63-extent*.62,r*.23,r*.205,extent,r*.235,color,{rz:side*finger*.15,rx:-.23});
+  }
+}
 function arms(def,c,k){
   const [r,,sleeve,lower,palm,,,,trim]=k,len=-def.handY;
   for(const [part,side] of [[def.armR,-1],[def.armL,1]]){
     clear(part);
-    form(part,-len*.55,0,r,len*.64,r*.99,upper,sleeve);
-    form(part,-len*.94,.013,r*.88,len*.51,r*.94,fore,lower);
+    shell(part,armSections,len,r,side,sleeve,lower,c.look?.hunter?4:7,armor.has(c.id));
+    if(armor.has(c.id)){
+      // Flared outer pauldron and a stepped vambrace cast their own silhouette.
+      oval(part,side*r*.26,-len*.075,0,r*1.16,len*.18,r*1.12,sleeve,gauntlet);
+      oval(part,side*r*.61,-len*.66,.008,r*.61,len*.13,r*.91,lower,gauntlet);
+    }else if(c.look){
+      // A peaked sleeve head and cuff piping carry the jacket down the arm.
+      oval(part,side*r*.28,-len*.055,0,r*1.07,len*.135,r,sleeve);
+      form(part,-len*(c.look.hunter?.27:.91),.012,r*(c.look.hunter?.96:.62),len*.036,r*(c.look.hunter?1.02:.68),cuff,trim);
+    }
     const protectedArm=armor.has(c.id);
     if(protectedArm || c.look || ['webline','pipper','bolt','rivet','blockjack'].includes(c.id)){
       form(part,-len*.86,.01,r*.87,len*(protectedArm?.25:.11),r,cuff,protectedArm?'#6b5b53':palm,protectedArm?gauntlet:{});
@@ -75,25 +152,32 @@ function arms(def,c,k){
     if(c.id==='gammoth'||c.id==='venomaw'){
       oval(part,side*r*.14,-len*.29,r*.34,r*.82,len*.22,r*.77,sleeve,{rz:side*.15});
     }
-    hand(part,side,len,r*(claws.has(c.id)?1.08:1),palm,claws.has(c.id));
+    if(side===1 && (c.look || ['voidwalker','rattle','webline','rivet','nebulo'].includes(c.id))){
+      openHand(part,side,len,r,palm);
+    }else hand(part,side,len,r*(claws.has(c.id)?1.08:1),palm,claws.has(c.id));
   }
 }
 function legs(def,c,k){
   const [,r,,,,upperColor,lower,shoe,trim]=k,len=def.hipY;
   for(const [part,side] of [[def.legR,-1],[def.legL,1]]){
     clear(part);
-    form(part,-len*.53,-.012,r,len*.59,r*1.09,thigh,upperColor);
+    shell(part,legSections,len,r,side,upperColor,lower,6,armor.has(c.id));
     if(c.look?.hunter && c.id!=='zoey'){
-      form(part,-len*.28,0,r*1.06,len*.33,r*1.12,thigh,c.look.bottoms);
+      sectionMesh(part,legSections.slice(0,4),len,r*1.085,side,c.look.bottoms,false);
     }
-    oval(part,0,-len*.51,r*.20,r*.76,r*.72,r*.75,lower);
-    form(part,-len*.94,-.016,r*.87,len*.49,r*.98,calf,lower);
-    const toe=r*(c.id==='bolt'?1.92:1.42), boot=bareFeet.has(c.id);
-    oval(part,0,-len+r*.46,r*.45,r*.98,r*.52,toe,shoe);
+    if(armor.has(c.id)){
+      oval(part,side*r*.06,-len*.49,r*.63,r*.76,len*.115,r*.40,trim,gauntlet);
+      oval(part,side*r*.14,-len*.72,r*.53,r*.64,len*.16,r*.36,lower,gauntlet);
+    }else if(c.look || lithe.has(c.id)){
+      oval(part,side*r*.71,-len*.23,.02,r*.23,len*.16,r*.38,upperColor);
+    }
+    const toe=r*(c.id==='bolt'?2.16:1.79),boot=bareFeet.has(c.id);
+    if(boot)oval(part,0,-len+r*.46,r*.45,r*.98,r*.52,toe,shoe);
     if(boot){
       for(let i=-1;i<=1;i++)oval(part,i*r*.49,-len+r*.27,r*(1.33-.14*Math.abs(i)),r*.34,r*.27,r*.56,shoe);
     }else{
-      oval(part,0,-len+r*.17,r*.46,r*1.02,r*.19,toe*1.01,'#3c3540');
+      shoeLast(part,len,r,toe,shoe,false);
+      shoeLast(part,len,r*1.025,toe*1.025,'#302c35',true);
       form(part,-len+r*.45,-.015,r*.87,r*1.08,r*.86,cuff,shoe);
       form(part,-len+r*1.25,-.015,r*.86,r*.23,r*.88,cuff,trim);
       if(c.look||c.id==='bolt')for(let i=0;i<2;i++)oval(part,side*r*.04,-len+r*(.72-i*.085),r*(.81+i*.29),r*.62,r*.12,r*.12,trim,{rz:side*.09});

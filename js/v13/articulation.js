@@ -2,7 +2,7 @@
 // each hinge so even a shin modeled as one long box can bend with the costume.
 import * as THREE from '../../lib/three.module.min.js';
 
-function jointGeometry(source, pivot) {
+function jointGeometry(source, pivot, tip) {
   const attrs = ['position', 'normal', 'color'];
   if (source.hasAttribute('uv')) attrs.push('uv');
   const sizes = attrs.map(name => source.getAttribute(name).itemSize);
@@ -16,9 +16,12 @@ function jointGeometry(source, pivot) {
       }
     }
     const y = out[0][out[0].length - 2];
-    const w = THREE.MathUtils.smoothstep(pivot - y, -Math.abs(pivot) * 0.26, Math.abs(pivot) * 0.26);
-    indices.push(0, 1, 0, 0);
-    weights.push(1 - w, w, 0, 0);
+    const direction = Math.sign(pivot), radius = Math.abs(pivot);
+    const rigid = tip !== undefined && source.attributes.rigidFoot?.getX(i)===1;
+    const w = rigid ? 1 : THREE.MathUtils.smoothstep((y-pivot)*direction, -radius*.26, radius*.26);
+    const toe = tip === undefined ? 0 : rigid ? 1 : THREE.MathUtils.smoothstep(tip-y,-radius*.13,radius*.13);
+    indices.push(0, 1, tip === undefined ? 0 : 2, 0);
+    weights.push(1-w, w-toe, toe, 0);
   }
   const y = i => data[0][3 * i + 1];
   function seam(i, j) { vertex(i, j, (pivot - y(i)) / (y(j) - y(i))); }
@@ -42,18 +45,22 @@ function jointGeometry(source, pivot) {
   return geo;
 }
 
-function hinge(limb, pivot) {
-  const parts = limb.children[0], meshes = parts.children.slice();
+function hinge(parts, pivot, tip) {
+  const meshes = parts.children.filter(o => o.isMesh);
   if (!meshes.length) return null;
   const upper = new THREE.Bone(), lower = new THREE.Bone();
   lower.position.y = pivot;
   upper.add(lower);
+  const bones=[upper,lower];
+  if(tip !== undefined){
+    const foot=new THREE.Bone();foot.position.y=tip-pivot;lower.add(foot);bones.push(foot);
+  }
   upper.updateMatrixWorld(true);
   // Bind in limb-local space. The enclosing hierarchy supplies the world transform.
-  const skeleton = new THREE.Skeleton([upper, lower]);
+  const skeleton = new THREE.Skeleton(bones);
   parts.add(upper);
   for (const mesh of meshes) {
-    const skin = new THREE.SkinnedMesh(jointGeometry(mesh.geometry, pivot), mesh.material);
+    const skin = new THREE.SkinnedMesh(jointGeometry(mesh.geometry, pivot, tip), mesh.material);
     skin.bind(skeleton, new THREE.Matrix4());
     skin.castShadow = mesh.castShadow; skin.receiveShadow = mesh.receiveShadow;
     skin.frustumCulled = false;
@@ -62,20 +69,34 @@ function hinge(limb, pivot) {
   return lower;
 }
 
-export function articulate(rig) {
+export function articulate(rig, fullBody = false) {
   const elbow = rig.weapon.position.y * 0.48;
-  rig.elbowL = hinge(rig.armL, elbow);
-  rig.elbowR = hinge(rig.armR, elbow);
+  const wrist=fullBody ? rig.weapon.position.y*.87 : undefined;
+  rig.elbowL = hinge(rig.armL.children[0], elbow, wrist);
+  rig.elbowR = hinge(rig.armR.children[0], elbow, wrist);
+  if(fullBody){rig.wristL=rig.elbowL?.children[0];rig.wristR=rig.elbowR?.children[0];}
   if (rig.elbowR) {
-    rig.elbowR.add(rig.weapon);
-    rig.weapon.position.y -= elbow;
+    (rig.wristR || rig.elbowR).add(rig.weapon);
+    rig.weapon.position.y -= rig.wristR ? wrist : elbow;
   }
   const knee = -rig.legR.position.y * 0.50;
-  rig.kneeL = hinge(rig.legL, knee);
-  rig.kneeR = hinge(rig.legR, knee);
+  const ankle = fullBody && !rig.rearLegs ? knee*1.68 : undefined;
+  rig.kneeL = hinge(rig.legL.children[0], knee, ankle);
+  rig.kneeR = hinge(rig.legR.children[0], knee, ankle);
+  if(ankle !== undefined && rig.kneeR && rig.kneeL){
+    rig.ankleL=rig.kneeL.children[0];rig.ankleR=rig.kneeR.children[0];
+    const height=rig.head.position.y*.42;
+    const spine=hinge(rig.torso,height);
+    if(spine){
+      rig.spine=spine;
+      const attachments=[rig.head,rig.armR,rig.armL,rig.cape,
+        ...rig.accessories.filter(a=>a.hinge.parent===rig.torso && a.hinge.position.y>height).map(a=>a.hinge)];
+      for(const node of attachments)if(node){spine.add(node);node.position.y-=height;}
+    }
+  }
   rig.sole = new THREE.Object3D();
-  (rig.kneeR || rig.legR).add(rig.sole);
-  rig.sole.position.y = -rig.legR.position.y - (rig.kneeR ? knee : 0);
+  (rig.ankleR || rig.kneeR || rig.legR).add(rig.sole);
+  rig.sole.position.y = -rig.legR.position.y - (rig.ankleR ? ankle : rig.kneeR ? knee : 0);
 
 }
 

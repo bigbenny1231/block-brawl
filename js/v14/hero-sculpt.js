@@ -11,8 +11,8 @@ const paintOrder=[
   'cinderback','skiff','hip-hop','rivet','brimshell','nebulo',
 ];
 const profiles={
-  jacket:[[0,.78,.76],[.12,.84,.86],[.39,.88,.90],[.68,1,1],[.87,1.05,.96],[1,.70,.70]],
-  armor:[[0,.65,.74],[.13,.77,.88],[.42,.88,.99],[.74,1.04,1.04],[.87,1.08,1],[1,.68,.72]],
+  jacket:[[0,.90,.81],[.085,.92,.83],[.23,.76,.77],[.40,.81,.85],[.64,.98,1.06],[.79,1.09,1.04],[.88,1.08,.94],[1,.61,.66]],
+  armor:[[0,.73,.76],[.12,.82,.84],[.28,.70,.78],[.44,.88,.93],[.60,1.03,1.09],[.76,1.14,1.12],[.87,1.09,.96],[1,.59,.66]],
   round:[[0,.47,.42],[.13,.76,.70],[.42,.98,1],[.65,1,1],[.86,.85,.86],[1,.53,.49]],
   jaw:[[0,.57,.70],[.12,.82,.90],[.36,1,.98],[.71,1,1],[.88,.97,1],[1,.77,.84]],
 };
@@ -44,6 +44,28 @@ function body(part,id,width,height,depth,bottom,profile,color,centerZ=0){
   const rows=profiles[profile],tile=16+paintOrder.indexOf(id);
   part.geo(loft(width,height,depth,rows,-Math.PI/2,Math.PI/2),0,bottom,centerZ,'#ffffff',{paintTile:tile,j:0});
   part.geo(loft(width,height,depth,rows,Math.PI/2,Math.PI*1.5),0,bottom,centerZ,color);
+  // The back yoke follows the shoulder blades and darts into the waist.
+  // A wrap panel remains readable as the character turns away from the camera.
+  if(profile!=='round'){
+    const hard=profile==='armor',tint=new THREE.Color(color);
+    const shade='#'+tint.clone().multiplyScalar(.66).getHexString();
+    const edge='#'+tint.clone().lerp(new THREE.Color('#d1c5b5'),hard?.30:.15).getHexString();
+    for(const side of [-1,1]){
+      const panel=(narrow,col)=>{
+        const g=grid(6,rows.length-1,(u,_v,j)=>{
+          const [v,w,d]=rows[j], across=narrow?.065:.56;
+          const sweep=.27*Math.sin(v*Math.PI)+.39*v;
+          const angle=side*(Math.PI*(.52+sweep*.38)+(narrow?u*across:(u-1)*across));
+          const offset=narrow?.017:.011;
+          return [(width*w*.5+offset)*power(Math.sin(angle),.75),height*v,
+            (depth*d*.5+offset)*power(Math.cos(angle),.75)];
+        });
+        if(side<0){const idx=g.index.array;for(let i=0;i<idx.length;i+=3)[idx[i+1],idx[i+2]]=[idx[i+2],idx[i+1]];g.computeVertexNormals();}
+        part.geo(g,0,bottom,centerZ,col,{tile:hard?2:1});
+      };
+      panel(false,shade);panel(true,edge);
+    }
+  }
   for(const end of [0,rows.length-1]){
     const [v,w,d]=rows[end],cap=new THREE.CircleGeometry(1,28);
     cap.rotateX(end===0?Math.PI/2:-Math.PI/2);
