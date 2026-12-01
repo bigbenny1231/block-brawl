@@ -83,7 +83,7 @@ export function dressMiner(rig) {
     [0.265,0.13,0.34,0,-0.68,0.034,'#382f34'],
     [0.16,0.035,0.035,0,-0.62,0.157,'#b29977'],
   ]);
-  fittings(rig.head.children[0],metal,[
+  if (!rig.mats.headPaint) fittings(rig.head.children[0],metal,[
     [0.12,0.055,0.44,0,0.612,-0.012,brass],
     [0.21,0.16,0.065,0,0.52,0.282,'#524d47'],
   ]);

@@ -12,8 +12,8 @@ const stances = {
   archer: {aLx:-.72,aRx:-.38,eR:-.52,shoulderYaw:.43,hy:-.33},
 };
 const fighters = {
-  blockjack:['pick',{aLz:.24}],bristle:['duelist',{eR:-.26}],voidwalker:['shadow',{hd:.17,aRx:.21}],
-  gogo:['driver',{eL:-.45}],malgore:['bruiser',{aRx:-.48,wrist:.24}],bolt:['sprinter',{aRz:-.29}],
+  blockjack:['pick',{aLz:.24,shoulderYaw:-.52,aRz:-.20}],bristle:['duelist',{eR:-.26}],voidwalker:['shadow',{hd:.17,aRx:.21}],
+  gogo:['driver',{eL:-.45}],malgore:['bruiser',{aRx:-.17,wrist:-.26,shoulderYaw:-.68,aRz:-.15}],bolt:['sprinter',{aRz:-.29}],
   pipper:['bruiser',{aRx:-.39,eR:-.35}],webline:['shadow',{crouch:.56,aLz:.49,kR:.31}],
   fizz:['bruiser',{hx:.21,kL:.25}],rattle:['archer',{eL:.29}],ironclad:['bruiser',{eR:.26,aLx:.24}],
   venomaw:['shadow',{hx:.24,aLz:.39}],gammoth:['bruiser',{kL:.37,crouch:.27}],
@@ -21,7 +21,7 @@ const fighters = {
   zoey:['sprinter',{wrist:.29,aLz:.32}],jinu:['spell',{aRz:-.24,eL:-.21}],
   abby:['bruiser',{aRx:-.36,aLz:.19}],mystery:['shadow',{aLx:-.23,hd:.13}],
   romance:['dancer',{aLx:-.35,wrist:.27}],'baby-saja':['sprinter',{eR:-.34,hy:.25}],
-  'gwi-ma':['spell',{aRz:-.42,aLz:.27}],cinderback:['bruiser',{aLx:-.26,eR:-.22}],
+  'gwi-ma':['spell',{aRz:-.42,aLz:.27}],cinderback:['bruiser',{aLx:-.26,eR:-.22,shoulderYaw:-.40}],
   skiff:['driver',{wrist:.30,aRx:-.27}],'hip-hop':['driver',{hd:-.11}],rivet:['pick',{eL:-.35,hd:.15}],
   brimshell:['bruiser',{hx:.18,aRz:-.20}],nebulo:['spell',{aLz:.35,eL:.27}],
 };
@@ -63,5 +63,29 @@ export function signatureStrike(pose, id, move, chamber, extension) {
     case 'driver':
       pose.hx -= .20*chamber; pose.eL -= .55*chamber;
       pose.hx += .18*extension; break;
+  }
+}
+
+// The outside shoulder leads a sprint, while a heavy fighter pushes off a bent
+// support leg. Cadence comes from distance travelled, including slow reversals.
+export function carryStride(pose,fighter,phase,speed){
+  if(!speed)return;
+  const wave=Math.sin(phase)*speed,plant=Math.abs(Math.cos(phase))*speed;
+  const style=fighters[fighter.id]?.[0];
+  switch(style){
+    case 'sprinter':
+      pose.aLx+=.20*wave;pose.aRx-=.20*wave;pose.eR-=.38*speed;
+      pose.eL-=.38*speed;pose.hx+=.17*speed;pose.hy+=.19*wave;break;
+    case 'bruiser':
+      pose.aRz-=.21*speed;pose.aLz+=.21*speed;pose.crouch+=.27*plant;
+      pose.lean+=.12*wave;pose.hd-=.09*plant;break;
+    case 'shadow': case 'spell':
+      pose.aLz+=.34*speed;pose.eR-=.29*speed;pose.aRz-=.18*speed;
+      pose.hy+=.21*wave;break;
+    case 'duelist': case 'pick': case 'archer':
+      pose.aRx*=1-.48*speed;pose.shoulderYaw-=.31*speed;pose.eR-=.23*speed;
+      pose.aLx+=.25*wave;break;
+    case 'dancer':
+      pose.hy+=.26*wave;pose.aLz+=.27*speed;pose.wrist-=.23*speed;break;
   }
 }

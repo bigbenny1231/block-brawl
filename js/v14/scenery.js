@@ -1,4 +1,5 @@
 import * as THREE from '../../lib/three.module.min.js';
+import { installHeadArt } from './head-models.js';
 import { mulberry } from '../stages.js';
 
 const themes = {
@@ -20,12 +21,22 @@ export async function loadArt() {
   const loader = new THREE.TextureLoader();
   const names = Object.keys(themes).flatMap(id => [id + '-wall', id + '-deck', id + '-vista']);
   names.push('costume-materials', 'stadium-vista', 'timber-wall', 'timber-deck');
-  await Promise.all(names.map(async name => {
+  await Promise.all([loadHeads(loader), ...names.map(async name => {
     const texture = await loader.loadAsync(artURL(name));
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     art.set(name, texture);
-  }));
+  })]);
+}
+
+async function loadHeads(loader) {
+  const [paint,response]=await Promise.all([
+    loader.loadAsync(artURL('head-paint')),
+    fetch(new URL('../../art/v14/head-forms.bin',import.meta.url))
+  ]);
+  if(!response.ok)throw Error('Could not load fighter sculpts.');
+  paint.colorSpace=THREE.SRGBColorSpace;paint.anisotropy=4;
+  installHeadArt(await response.arrayBuffer(),paint);
 }
 
 // Draw the sky at infinity. The overscan reserves space for camera tracking even
