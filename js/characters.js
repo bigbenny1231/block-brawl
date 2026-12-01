@@ -32,7 +32,7 @@ export function mergeGeos(geos) {
   const uv = textured ? new Float32Array(total * 2) : null;
   if (uv) {
     // Unpainted fittings sample the neutral tile.
-    for (let i=0; i<uv.length; i+=2) { uv[i]=.0625; uv[i+1]=.9375; }
+    for (let i=0; i<uv.length; i+=2) { uv[i]=.05; uv[i+1]=.9375; }
   }
   let o = 0;
   for (const g of ng) {

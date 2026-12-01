@@ -6,9 +6,11 @@ import { applyStrikeBody, motionFor, strikeShape } from '../v12/combat-motion.js
 
 import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../v13/articulation.js';
 
-import { sculptBox, dressMiner, inkCostume } from './sculpt.js';
+import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
 import { signatureGuard, signatureStrike, carryStride } from './hero-motion.js';
+import { attackLimb, choreograph, shoulders } from './performance.js';
+import { dressDynamics } from './regalia.js';
 import { bodyMotion, cycleLength } from './body-motion.js';
 import { wardrobeFor } from './costumes.js';
 import { costumeTexture } from './scenery.js';
@@ -96,7 +98,6 @@ export class Fighter {
       this.rig.mats.matte.map = fabric;
       this.rig.mats.metal.map = fabric;
     }
-    if (charId === 'blockjack') dressMiner(this.rig);
     this.rig.mats.matte.envMapIntensity = 0.48;
     this.rig.mats.metal.metalness = 0.68;
     this.rig.mats.metal.roughness = 0.34;
@@ -144,11 +145,15 @@ export class Fighter {
     this.anim.alpha = 1; this.anim.groundSpeed = 0; this.anim.accel=0; this.anim.contactBlend=0; this.anim.impact=0; this.anim.squash = 1;
     this.hurtPower = 0; this.queuedInput = null; this.queueLeft = 0;
     this.edgeJump = 0; this.landingJump = 0; this.stridePhase = 0;
+    this.jabBeat=0;this.jabRest=0;this.introFrame=null;
     Object.assign(this.pose, N0);
     this.renderX = x; this.renderY = y; this.captureRenderState();
     this.rig.root.visible = true;
   }
-  setState(s) { this.state = s; this.stateT = 0; }
+  setState(s) {
+    if(s!=='idle' && s!=='attack'){this.jabRest=0;this.jabBeat=0;}
+    this.state=s;this.stateT=0;
+  }
   captureRenderState() {
     const p = this.prior;
     p.stride = this.stridePhase; p.x = this.x; p.y = this.y; p.state = this.state; p.frame = this.stateT;
@@ -202,6 +207,7 @@ export class Fighter {
     if (this.ledgeCD > 0) this.ledgeCD--;
     if (this.dropT > 0) this.dropT--;
     if (this.shieldStun > 0) this.shieldStun--;
+    if(this.jabRest>0 && this.state!=='attack')this.jabRest--;
     this.stateT++;
     this.noGrav = false; this.armor = false;
     if (this.painted > 0) {
@@ -416,6 +422,8 @@ export class Fighter {
       else if (ax > 0.5) key = Math.sign(inp.x) === this.facing ? 'fair' : 'bair';
       else key = 'nair';
     }
+    this.jabBeat=key==='jab' && this.jabRest>0 ? (this.jabBeat+1)%3 : 0;
+    this.jabRest=key==='jab' ? 12 : 0;
     this.moveKey = key; this.move = this.moves[key]; this.hitIds.clear(); this.setState('attack');
   }
   updateAttack(inp) {
@@ -958,6 +966,7 @@ export class Fighter {
       case 'grab': P.aRx = -1.5; P.aLx = -1.5; P.hx = 0.3; P.aRz = 0.2; P.aLz = -0.2; break;
       case 'grabbed': P.aRx = -2.6 + Math.sin(time * 20) * 0.3; P.aLx = -2.4; P.hx = -0.3; P.hd = -0.3; break;
     }
+    choreograph(this,P,f,time);
     // The knees take the impact first. The chest settles over the following
     // frames even when the player has already regained movement control.
     if(this.grounded && !this.victory && ['landing','idle','run'].includes(st)){
@@ -999,7 +1008,9 @@ export class Fighter {
     const spinY = st === 'special' && this.id === 'bristle' && this.spec === 'up' ? f * 0.7 : p.spinY;
     r.face.rotation.y = A.yaw + this.facing * spinY;
     if (r.cape) r.cape.rotation.x = 0.12 + Math.max(0, Math.abs(this.vx) * 0.05) + (this.grounded ? 0 : 0.35) + Math.sin(time * 4) * 0.04;
-    for (const { hinge, motion } of r.accessories) {
+    for (const accessory of r.accessories) {
+      const {hinge,motion}=accessory;
+      if(motion.startsWith('cloth-')){dressDynamics(accessory,this,p,dt,time);continue;}
       if (motion === 'wheel') {
         hinge.rotation.x += this.vx * this.facing * dt / (0.207 * this.size);
         continue;
@@ -1042,6 +1053,7 @@ export class Fighter {
     const recoil = st === 'hitstun' ? Math.max(0, 1 - f / 5) : 0;
     this.samplePosition(alpha);
     const ground=bodyMotion(this,p,lerp(this.prior.stride,this.stridePhase,alpha),sy,sxz,dt,time);
+    shoulders(this,p,f,lerp(this.prior.stride,this.stridePhase,alpha));
     if(ground!==null) bob=ground*this.size;
     else if (this.grounded && !this.victory && ['run', 'idle', 'landing', 'jumpsquat', 'crouch', 'shield'].includes(st)) {
       bob += soleOffset(r, p) * this.size * sy;
@@ -1081,6 +1093,7 @@ export class Fighter {
     if (st !== 'special') A.fuse = 0;
     if (this.buffs.barrier > 0 && st !== 'shield') { sh.visible = true; sh.scale.setScalar(this.guardRadius() / this.size); sh.material.uniforms.k.value = 0.7; }
   }
+  get activeLimb(){return attackLimb(this);}
   strikePose(P, [windup, contact], f, first, last, end, key = this.moveKey) {
     // Drive continuously through the windup into the exact pose on the first active frame.
     const style = this.motion;

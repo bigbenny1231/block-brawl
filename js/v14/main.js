@@ -584,7 +584,7 @@ class Game {
     this.projectiles.push(p);
   }
   entranceFx(f) {
-    f.rig.root.visible = true; f.anim.squash = 1.6; f.entPop = 1;
+    f.introFrame=this.frame; f.rig.root.visible = true; f.anim.squash = 1.18; f.entPop = 1;
     this.fx.burst(f.x, f.y + 1, 0.2, f.color, 50, 9, 0.7, 0.35, { up: 4 }); this.fx.ring(f.x, f.y + 0.1, 0, 3.4, 0.45, f.color, true);
     this.fx.flash(f.x, f.y + 1, 0.4, 3, 0.25, '#ffffff'); this.fx.dust(f.x, f.y, 10); sound.sfx('respawn'); this.shake(0.3);
   }
@@ -787,7 +787,7 @@ class Game {
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0;
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     let dist = Math.max(h / 2 / t, w / 2 / (t * camera.aspect)) * 1.04;
-    const safeDist = clamp(dist, this.reducedMotion ? 13.9 : 10.9, 54);
+    const safeDist = clamp(dist, this.reducedMotion ? 13.9 : this.fighters.length===2 ? 8.7 : 10.9, 54);
     const closer = !this.reducedMotion && this.punch * Math.max(0, safeDist - dist * 0.98) * 0.15;
     dist = this.attract ? clamp(safeDist * 1.31, 16, 54) : safeDist - closer;
     const tx = this.attract ? cx * 0.9 : cx, ty = cy + 0.1;

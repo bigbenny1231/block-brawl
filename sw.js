@@ -1,11 +1,11 @@
-const CACHE = 'bb-v17-motion';
-const PREVIOUS_CACHE = 'bb-v16-sculptures';
+const CACHE = 'bb-v18-performance';
+const PREVIOUS_CACHE = 'bb-v17-motion';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope);
 const entry = 'js/v14/main.js';
 const assets = [
   'index.html', 'css/style.css?v=9', 'css/v12-combat.css', 'manifest.json',
-  'js/v14/body-motion.js', 'js/v14/stages.js', 'js/v14/scenery.js', 'js/v14/sculpt.js',
+  'js/v14/performance.js', 'js/v14/regalia.js', 'js/v14/body-motion.js', 'js/v14/stages.js', 'js/v14/scenery.js', 'js/v14/sculpt.js',
   'js/v14/head-models.js', 'js/v14/limb-sculpt.js', 'art/v14/head-forms.bin', 'art/v14/head-paint.webp',
   'js/v14/hero-sculpt.js', 'js/v14/hero-motion.js', 'js/v14/costumes.js', 'art/v14/costume-materials.webp', 'art/v14/fighter-portraits.webp',
   'art/v14/castle-vista.webp',

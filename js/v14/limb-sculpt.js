@@ -58,15 +58,29 @@ const legSections=[
   [.81,.60,.70,-.27],[.92,.46,.53,-.13],[.98,.46,.54,-.05]
 ];
 const lithe=new Set(['voidwalker','bolt','webline','rattle','rivet']);
+// Upper sleeve, forearm, thigh, shin. Painted cloth has a longitudinal seam
+// at the back of the limb so the front and both fighting profiles read cleanly.
+const fabric={
+  blockjack:[64,68,75,66],bristle:[66,68,66,65],voidwalker:[79,79,74,79],
+  gogo:[64,68,75,66],malgore:[65,70,66,65],bolt:[68,68,67,67],
+  pipper:[64,64,75,75],webline:[67,67,67,67],rattle:[69,69,69,69],
+  ironclad:[70,70,70,70],venomaw:[77,77,77,77],gammoth:[68,68,75,68],
+  'gwi-ma':[76,76,79,76],cinderback:[65,71,74,65],rivet:[73,66,74,66],
+  brimshell:[71,71,71,71],nebulo:[79,77,79,77],
+};
+function materials(c){
+  if(!c.look)return fabric[c.id];
+  return c.look.hunter?[73,68,c.id==='zoey'?74:68,78]:[72,72,74,66];
+}
 function sectionMesh(part,rows,len,r,side,color,angular,options={}){
   const count=angular?10:14,pos=[],uv=[],tri=[];
   const pow=v=>Math.sign(v)*Math.pow(Math.abs(v),angular?.68:.91);
   for(const [t,w,d,z] of rows){
     for(let i=0;i<=count;i++){
-      const a=i/count*Math.PI*2, lateral=pow(Math.sin(a));
+      const a=i/count*Math.PI*2+Math.PI, lateral=pow(Math.sin(a));
       const sweep=Math.sin(Math.PI*Math.max(0,t))*.14;
       pos.push(r*(w*lateral+side*sweep),-len*t,r*(z+d*pow(Math.cos(a))));
-      uv.push(i/count,1-t);
+      uv.push(i/count,1-(t-rows[0][0])/(rows[rows.length-1][0]-rows[0][0]));
       if(i && pos.length/3>count+1){
         const k=pos.length/3-1;tri.push(k-count-2,k-1,k,k-count-2,k,k-count-1);
       }
@@ -77,9 +91,9 @@ function sectionMesh(part,rows,len,r,side,color,angular,options={}){
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
   part.geo(g,0,0,0,color,options);
 }
-function shell(part,rows,len,r,side,base,lower,cut,angular){
-  sectionMesh(part,rows.slice(0,cut+1),len,r,side,base,angular);
-  sectionMesh(part,rows.slice(cut),len,r,side,lower,angular);
+function shell(part,rows,len,r,side,base,lower,cut,angular,tiles){
+  sectionMesh(part,rows.slice(0,cut+1),len,r,side,base,angular,{tile:tiles[0]});
+  sectionMesh(part,rows.slice(cut),len,r,side,lower,angular,{tile:tiles[1]});
 }
 // A boot last with a full heel, narrower instep and broad toe box. Cross
 // sections follow its length so the toe and sole have a flat contact patch.
@@ -134,7 +148,7 @@ function arms(def,c,k){
   const [r,,sleeve,lower,palm,,,,trim]=k,len=-def.handY;
   for(const [part,side] of [[def.armR,-1],[def.armL,1]]){
     clear(part);
-    shell(part,armSections,len,r,side,sleeve,lower,c.look?.hunter?4:7,armor.has(c.id));
+    shell(part,armSections,len,r,side,sleeve,lower,c.look?.hunter?4:7,armor.has(c.id),materials(c).slice(0,2));
     if(armor.has(c.id)){
       // Flared outer pauldron and a stepped vambrace cast their own silhouette.
       oval(part,side*r*.26,-len*.075,0,r*1.16,len*.18,r*1.12,sleeve,gauntlet);
@@ -161,7 +175,7 @@ function legs(def,c,k){
   const [,r,,,,upperColor,lower,shoe,trim]=k,len=def.hipY;
   for(const [part,side] of [[def.legR,-1],[def.legL,1]]){
     clear(part);
-    shell(part,legSections,len,r,side,upperColor,lower,6,armor.has(c.id));
+    shell(part,legSections,len,r,side,upperColor,lower,6,armor.has(c.id),materials(c).slice(2));
     if(c.look?.hunter && c.id!=='zoey'){
       sectionMesh(part,legSections.slice(0,4),len,r*1.085,side,c.look.bottoms,false);
     }
@@ -170,6 +184,16 @@ function legs(def,c,k){
       oval(part,side*r*.14,-len*.72,r*.53,r*.64,len*.16,r*.36,lower,gauntlet);
     }else if(c.look || lithe.has(c.id)){
       oval(part,side*r*.71,-len*.23,.02,r*.23,len*.16,r*.38,upperColor);
+    }
+    if(c.id==='gammoth'){
+      // A broken silhouette at the hem keeps the denim shorts separate from
+      // the green thigh. The fabric folds and waistband follow the hip.
+      sectionMesh(part,legSections.slice(0,5),len,r*1.075,side,upperColor,false,{tile:75});
+      for(let i=0;i<5;i++){
+        const angle=(i+.3)*Math.PI*2/5,hem=new THREE.ConeGeometry(r*.29,len*(i%2?.17:.11),5);
+        hem.rotateZ(Math.PI+side*.20);
+        part.geo(hem,r*.72*Math.sin(angle),-len*.405,r*.82*Math.cos(angle),upperColor,{tile:75});
+      }
     }
     const toe=r*(c.id==='bolt'?2.16:1.79),boot=bareFeet.has(c.id);
     if(boot)oval(part,0,-len+r*.46,r*.45,r*.98,r*.52,toe,shoe);
@@ -189,6 +213,16 @@ export function sculptLimbs(def,c){
   const k=l?[l.frame*.19,l.frame*.233,l.jacket,l.hunter?l.skin:l.jacket,l.skin,l.hunter&&c.id!=='zoey'?l.skin:l.bottoms,l.boots,l.boots,l.trim]:kits[c.id];
   if(!k)return; // The rocker, kart and Fizz retain their bespoke undercarriages.
   arms(def,c,k);legs(def,c,k);
+  if(c.id==='rattle'){
+    for(const [leg,side] of [[def.legR,-1],[def.legL,1]]){
+      clear(leg);const h=def.hipY,color='#d8ccb4';
+      oval(leg,0,-h*.24,.004,.061,h*.255,.067,color,{rz:side*.07,tile:69});
+      oval(leg,0,-h*.49,.016,.078,.071,.066,'#c6b9a1',{tile:69});
+      oval(leg,-side*.026,-h*.74,.010,.040,h*.224,.051,color,{rz:side*.04,tile:69});
+      oval(leg,side*.039,-h*.74,-.011,.025,h*.196,.030,'#bbaa94',{rz:-side*.05,tile:69});
+      shoeLast(leg,h,.083,.155,'#776552',false);shoeLast(leg,h,.086,.157,'#433a38',true);
+    }
+  }
   const top=def.neckY-def.hipY;
   if(c.id!=='gogo'){
     const neckRadius=c.look?c.look.frame*.178:k[0]*.80;

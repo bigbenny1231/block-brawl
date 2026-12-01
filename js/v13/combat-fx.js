@@ -38,9 +38,9 @@ export class CombatFX extends FX {
       const kind = launch ? 'launch' : (attack || special ? 'swing' : '');
       if (kind && (dt > 0 || kind !== ribbon.kind) && !f.entrance && f.rig.spin.visible) {
         if (launch) this.tip.set(f.renderX, f.renderY + f.h * 0.53, 0.8);
-        else this.sampleTip(f, attack ? strikeShape(f.moveKey).limb : 'hand');
+        else this.sampleTip(f, attack ? (f.activeLimb || strikeShape(f.moveKey).limb) : 'hand');
         // Sword sweeps span the cutting edge, including when viewed end-on.
-        const blade = attack && f.motion.sound === 'swingBlade' && strikeShape(f.moveKey).limb === 'hand' && f.rig.weapon.children.length;
+        const blade = attack && f.motion.sound === 'swingBlade' && !f.activeLimb && strikeShape(f.moveKey).limb === 'hand' && f.rig.weapon.children.length;
         if (blade) f.rig.weapon.getWorldPosition(this.grip).lerp(this.tip, 0.38);
         ribbon.add(this.tip, this.trailClock, kind, launch ? f.color : f.c.fx[1], low, blade ? this.grip : null);
       } else if (!kind) {
@@ -52,6 +52,7 @@ export class CombatFX extends FX {
 
   sampleTip(f, limb) {
     const rig = f.rig;
+    if(limb==='left' && rig.wristL){rig.wristL.getWorldPosition(this.tip);return;}
     const node = limb === 'foot' && rig.kneeR ? rig.sole : rig.weapon;
     let anchor = this.anchors.get(node);
     if (!anchor) {
