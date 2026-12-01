@@ -101,7 +101,10 @@ export function bodyMotion(f,p,phase,sy,sxz,dt,time){
   const heading=Math.sin(gaitYaw),travel=Math.sign(f.vx)||f.facing;
   for(const [index,leg,knee,foot] of [[0,r.legR,r.kneeR,r.ankleR],[1,r.legL,r.kneeL,r.ankleL]]){
     const side=index===0?1:-1;
-    let ahead=h*side*(.28+.14*brace)-(p.shift/sxz),lift=0,pitch=0;
+    // Keep the supporting feet readable from the game's three-quarter camera.
+    // The near foot opens outwards instead of projecting over the far ankle.
+    const stagger=side * -heading*(.32+.12*brace);
+    let ahead=h*stagger-(p.shift/sxz),lift=0,pitch=0;
     if(running){
       [ahead,lift,pitch]=step((q+index*.5)%1,duty,reach,h,speed);
       ahead*=travel*heading;
@@ -114,7 +117,7 @@ export function bodyMotion(f,p,phase,sy,sxz,dt,time){
       lift=h*.095*drive;pitch=.34*drive;
     }
     // Keep authored kicks free while the opposite leg carries the strike.
-    const kick=st==='attack' && f.moveKey==='dtilt' && index===0;
+    const kick=st==='attack' && (f.moveKey==='dtilt'||f.activeLimb==='foot') && index===0;
     solveLeg(leg,knee,foot,ahead,h-drop-ankle-lift,pitch,
       gaitYaw-r.face.rotation.y,kick?0:blend);
   }

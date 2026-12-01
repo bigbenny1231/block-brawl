@@ -195,7 +195,7 @@ export function colorPaintedKit(rig,skin) {
       shader.fragmentShader='uniform highp sampler3D kitPalette;\n'+shader.fragmentShader.replace(
         '#include <map_fragment>',`#include <map_fragment>
          #ifdef USE_MAP
-         if (vMapUv.y < .75 && vMapUv.y > .25) {
+         if (vMapUv.x < .8 && vMapUv.y < .75 && vMapUv.y > .25) {
            diffuseColor.rgb = texture(kitPalette, (clamp(diffuseColor.rgb,0.0,1.0)*15.0+0.5)/16.0).rgb;
          }
          #endif`);

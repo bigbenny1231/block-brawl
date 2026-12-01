@@ -1,5 +1,4 @@
 import * as THREE from '../../lib/three.module.min.js';
-import { mergeGeos } from '../characters.js';
 
 // Each corner of a chamfered cuboid has three vertices: one on each main
 // plane. Reuse the topology across the whole cast; only the dimensions vary.
@@ -40,53 +39,6 @@ export function sculptBox(w,h,d) {
   geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   geo.computeVertexNormals();
   return geo;
-}
-
-// The starter's tools and workwear sit on existing bones. Batch them with the
-// costume so the guards, gloves and boots follow the same hinges and hit flash.
-function fittings(part,material,pieces) {
-  const existing=part.children.find(o=>o.material===material);
-  const geos=pieces.map(([w,h,d,x,y,z,tint,angle=0])=>{
-    const g=sculptBox(w,h,d); g.rotateZ(angle); g.translate(x,y,z);
-    const col=new THREE.Color(tint), data=new Float32Array(g.attributes.position.count*3);
-    for(let i=0;i<data.length;i+=3) col.toArray(data,i);
-    const uv=new Float32Array(g.attributes.position.count*2);
-    for(let i=0;i<uv.length;i+=2){uv[i]=.0625;uv[i+1]=.9375;}
-    g.setAttribute('costumeUV',new THREE.BufferAttribute(uv,2));
-    g.setAttribute('color',new THREE.BufferAttribute(data,3)); return g;
-  });
-  if(existing){
-    const previous=existing.geometry; existing.geometry=mergeGeos([previous,...geos]); previous.dispose();
-  } else {
-    const mesh=new THREE.Mesh(mergeGeos(geos),material); mesh.castShadow=mesh.receiveShadow=true; part.add(mesh);
-  }
-  for(const geo of geos) geo.dispose();
-}
-
-export function dressMiner(rig) {
-  const {matte,metal}=rig.mats;
-  const leather='#543530', cuff='#30404d', brass='#ce9950';
-  fittings(rig.torso,matte,[
-    [0.53,0.13,0.30,0,0.67,-0.005,'#b34732'],
-    [0.105,0.56,0.05,0.015,0.375,0.156,leather,-0.56],
-    [0.32,0.4,0.16,0,0.37,-0.19,'#604236'],
-    [0.19,0.16,0.065,-0.13,0.095,0.165,leather],
-  ]);
-  fittings(rig.torso,metal,[[0.11,0.075,0.035,0.045,0.40,0.192,brass,-0.56]]);
-  for(const arm of [rig.armL,rig.armR]) fittings(arm.children[0],matte,[
-    [0.28,0.12,0.27,0,-0.42,0,cuff],
-    [0.285,0.12,0.29,0,-0.54,0,'#664532'],
-  ]);
-  for(const leg of [rig.legL,rig.legR]) fittings(leg.children[0],matte,[
-    [0.245,0.15,0.09,0,-0.36,0.115,'#374955'],
-    [0.255,0.18,0.275,0,-0.62,0.013,leather],
-    [0.265,0.13,0.34,0,-0.68,0.034,'#382f34'],
-    [0.16,0.035,0.035,0,-0.62,0.157,'#b29977'],
-  ]);
-  if (!rig.mats.headPaint) fittings(rig.head.children[0],metal,[
-    [0.12,0.055,0.44,0,0.612,-0.012,brass],
-    [0.21,0.16,0.065,0,0.52,0.282,'#524d47'],
-  ]);
 }
 
 // Render the back of each costume batch slightly expanded behind its surface.
