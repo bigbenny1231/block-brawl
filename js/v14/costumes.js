@@ -527,6 +527,11 @@ const designs = {
   },
   skiff({head,torso}) {
     reptileFace(head,.79,true);
+    for(const side of sides){
+      oval(torso,side*.22,.12,-.19,.18,.095,.30,'#62423b',{tile:leather});
+      sweep(torso,[[side*.29,.44,.19,.018],[side*.27,.35,.34,.021],
+        [side*.18,.38,.55,.023],[side*.16,.48,.62,.014]],'#613c38',{tile:leather});
+    }
     oval(head,0,.474,-.13,.274,.209,.228,'#c6b9d4');
     for(let i=0;i<9;i++){const a=(i-4)*.35;oval(head,Math.sin(a)*.271,.405+Math.cos(a)*.178,.125,.065,.065,.041,i%2?'#f2b4c9':'#ffe2df');}
     for(const s of sides) {
@@ -538,6 +543,12 @@ const designs = {
     for(const s of sides) oval(torso,s*.154,.555,.609,.033,.039,.028,'#372e3a');
   },
   'hip-hop'({torso,head}, attach) {
+    for(const side of sides){
+      oval(torso,side*.42,.10,.04,.15,.11,.36,'#c33e50',{tile:enamel});
+      for(let i=0;i<3;i++)torso.box(.032,.078,.094,side*.546,.13,-.06-i*.10,'#3d394d',{rx:-.34});
+      sweep(torso,[[side*.34,-.09,.40,.035],[side*.42,-.13,.43,.039],
+        [side*.49,-.17,.46,.024]],'#9da8ad',metal);
+    }
     for(const side of sides){
       oval(torso,side*.237,.383+side*.042,-side*.086,.141,.157,.134,side<0?'#a94839':'#3d5292');
       ring(torso,side*.237,.466+side*.042,-side*.086,.108,.017,'#d3a067',{rx:Math.PI/2});
@@ -709,6 +720,7 @@ function idolCostume(def,c,attach) {
 export function wardrobeFor(character) {
   return {
     fitHeads,
+    independentFeet: character.id === 'fizz',
     shape(w,h,d,color) {
       if (character.look && color===character.look.skin && h>.10 && h<.15 && w>.12) {
         return new THREE.SphereGeometry(1,12,8).scale(w*.56,h*.60,d*.55);
@@ -725,6 +737,22 @@ export function wardrobeFor(character) {
       }
       if (character.look) idolCostume(definition,character,attach);
       else designs[character.id]?.(definition,attach);
+      // A rigid shoe sole and its fittings rotate as one about the ankle.
+      // Tag complete pieces before batching so the raised front of a running
+      // shoe does not acquire shin weights just because it sits above the heel.
+      if(!['fizz','skiff','hip-hop'].includes(character.id)){
+        for(const leg of [definition.legL,definition.legR]){
+          for(const shape of [...leg.m,...leg.k,...leg.g]){
+            shape.computeBoundingBox();
+            const {min,max}=shape.boundingBox,h=definition.hipY;
+            const midY=(min.y+max.y)*.5,midZ=(min.z+max.z)*.5;
+            if((midY < -h*.80 && (max.z>h*.13 || max.y < -h*.83)) || (midY < -h*.64 && midZ>h*.12)){
+              const rigid=new Float32Array(shape.attributes.position.count).fill(1);
+              shape.setAttribute('rigidFoot',new THREE.BufferAttribute(rigid,1));
+            }
+          }
+        }
+      }
       replaceSignatureHead(definition.head,character.id);
     },
     surface(geometry,color,options) { surface(geometry,tileFor(character,color,options)); },

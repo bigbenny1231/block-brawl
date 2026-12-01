@@ -27,6 +27,7 @@ export function mergeGeos(geos) {
   const ng = geos.map(g => (g.index ? g.toNonIndexed() : g));
   let total = 0; ng.forEach(g => (total += g.attributes.position.count));
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  const footWeights=ng.some(g=>g.hasAttribute('rigidFoot'))?new Float32Array(total):null;
   const textured = ng.some(g => g.hasAttribute('costumeUV'));
   const uv = textured ? new Float32Array(total * 2) : null;
   if (uv) {
@@ -40,9 +41,11 @@ export function mergeGeos(geos) {
     nor.set(g.attributes.normal.array, o * 3);
     col.set(g.attributes.color.array, o * 3);
     if (uv && g.attributes.costumeUV) uv.set(g.attributes.costumeUV.array, o * 2);
+    if(footWeights && g.attributes.rigidFoot)footWeights.set(g.attributes.rigidFoot.array,o);
     o += c;
   }
   const out = new THREE.BufferGeometry();
+  if(footWeights)out.setAttribute('rigidFoot',new THREE.BufferAttribute(footWeights,1));
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -120,6 +123,14 @@ function assemble(def, mats) {
   legR.add(def.legR.mesh(mats));
   const legL = new THREE.Group(); legL.position.set(def.legX, def.hipY, 0); face.add(legL);
   legL.add(def.legL.mesh(mats));
+  let rearLegs;
+  if(def.rearFeet){
+    rearLegs=def.rearFeet.map((builder,i)=>{
+      const front=i===0?legR:legL, rear=new THREE.Group();
+      rear.position.copy(front.position);front.position.z=.2;rear.position.z=-.2;
+      rear.add(builder.mesh(mats));face.add(rear);return rear;
+    });
+  }
   let cape = null;
   if (def.cape) { cape = new THREE.Group(); cape.position.set(0, def.capeY - def.hipY, def.capeZ); hips.add(cape); cape.add(def.cape.mesh(mats)); }
   const accessories = fittings.map(({ parent, pivot, motion, builder }) => {
@@ -130,7 +141,7 @@ function assemble(def, mats) {
     (parent === 'head' ? head : torso).add(hinge);
     return { hinge, motion };
   });
-  return { root, spin, inner, face, hips, torso, head, armR, armL, weapon, legR, legL, cape, accessories, mats, h: def.h };
+  return { root, spin, inner, face, hips, torso, head, armR, armL, weapon, legR, legL, rearLegs, cape, accessories, mats, h: def.h };
 }
 
 // ---------------------------------------------------------------- Blockjack
@@ -403,14 +414,21 @@ function voxFill(P_, w, h, d, x, y, z, pal, cell = 0.125, kind) {
 function buildFizz(mats) {
   const pal = ['#4fae3c', '#3d9a2e', '#62c24a', '#2f7d24', '#7fd067', '#9ad98a'];
   const legR = new P(), legL = new P();
-  for (const L of [legR, legL]) { voxFill(L, 0.25, 0.42, 0.25, 0, -0.21, 0.2, pal); voxFill(L, 0.25, 0.42, 0.25, 0, -0.21, -0.2, pal); L.box(0.27, 0.06, 0.27, 0, -0.4, 0.2, '#25621c').box(0.27, 0.06, 0.27, 0, -0.4, -0.2, '#25621c'); }
+  const rearFeet=costume?.independentFeet ? [new P(),new P()] : null;
+  function paw(part,z){
+    voxFill(part,.25,.42,.25,0,-.21,z,pal);
+    part.box(.27,.06,.27,0,-.4,z,'#25621c');
+  }
+  for(const [i,leg] of [legR,legL].entries()){
+    paw(leg,rearFeet?0:.2);paw(rearFeet?rearFeet[i]:leg,rearFeet?0:-.2);
+  }
   const torso = voxFill(new P(), 0.5, 0.78, 0.3, 0, 0.39, 0, pal);
   const head = voxFill(new P(), 0.56, 0.56, 0.56, 0, 0.28, 0, pal)
     .box(0.13, 0.13, 0.02, 0.12, 0.34, 0.285, '#101010').box(0.13, 0.13, 0.02, -0.12, 0.34, 0.285, '#101010')
     .box(0.12, 0.17, 0.02, 0, 0.2, 0.285, '#101010').box(0.06, 0.13, 0.02, 0.09, 0.1, 0.285, '#101010').box(0.06, 0.13, 0.02, -0.09, 0.1, 0.285, '#101010')
     .box(0.04, 0.04, 0.025, 0.1, 0.36, 0.29, '#ffffff', { kind: 'glow', glow: 1.5 }).box(0.04, 0.04, 0.025, -0.14, 0.36, 0.29, '#ffffff', { kind: 'glow', glow: 1.5 });
   const armR = new P(), armL = new P();
-  return assemble({ h: 1.82, hipY: 0.42, neckY: 1.2, shY: 1.0, shX: 0.2, handY: -0.2, legX: 0.13, torso, head, armR, armL, legR, legL }, mats);
+  return assemble({ h: 1.82, rearFeet, hipY: 0.42, neckY: 1.2, shY: 1.0, shX: 0.2, handY: -0.2, legX: 0.13, torso, head, armR, armL, legR, legL }, mats);
 }
 
 // ---------------------------------------------------------------- Rattle (skeleton archer)

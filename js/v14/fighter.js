@@ -9,6 +9,7 @@ import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../
 import { sculptBox, dressMiner, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
 import { signatureGuard, signatureStrike, carryStride } from './hero-motion.js';
+import { bodyMotion, cycleLength } from './body-motion.js';
 import { wardrobeFor } from './costumes.js';
 import { costumeTexture } from './scenery.js';
 import { shadeCostume } from '../v13/shading.js';
@@ -102,7 +103,7 @@ export class Fighter {
     shadeCostume(this.rig, charId);
     lightCostume(this.rig, this.c.fx[1]);
     colorPaintedKit(this.rig, cos.skin);
-    if (!game.portrait) articulate(this.rig);
+    if (!game.portrait) articulate(this.rig,true);
     inkCostume(this.rig);
     this.color = PCOLORS[slot];
     this.stocks = 3; this.kos = 0; this.falls = 0; this.dealt = 0;
@@ -140,7 +141,7 @@ export class Fighter {
     if (this.buffs) for (const k in this.buffs) this.buffs[k] = 0;
     this.size = this.baseSize || 1;
     this.anim.yaw = facing * BASE_YAW; this.anim.tilt = 0; this.anim.flip = 0;
-    this.anim.alpha = 1; this.anim.groundSpeed = 0; this.anim.squash = 1;
+    this.anim.alpha = 1; this.anim.groundSpeed = 0; this.anim.accel=0; this.anim.contactBlend=0; this.anim.impact=0; this.anim.squash = 1;
     this.hurtPower = 0; this.queuedInput = null; this.queueLeft = 0;
     this.edgeJump = 0; this.landingJump = 0; this.stridePhase = 0;
     Object.assign(this.pose, N0);
@@ -290,14 +291,17 @@ export class Fighter {
         if (f % 10 === 0) g.fx.burst(this.x, this.y + this.h + 0.3, 0.3, '#ffe060', 2, 2, 0.6, 0.3, { drag: 1 });
         break;
     }
+    const beforeStep=this.x;
     this.physics();
     if (this.grounded && this.state === 'run') {
-      const leg = this.rig.legR.position.y;
-      const length = clamp(leg * 1.55, 0.92, 1.85) * this.size;
+      const distance=Math.abs(this.x-beforeStep-(this.plat?.dx||0));
       const previousPlant = Math.floor(this.stridePhase / Math.PI);
-      this.stridePhase += Math.min(5.8, Math.abs(this.vx) / length) * Math.PI * DT * this.motion.stride;
+      this.stridePhase += distance * 2*Math.PI / (cycleLength(this)*this.size);
       if (Math.floor(this.stridePhase / Math.PI) !== previousPlant) this.game.footfall(this);
     }
+    const delta=clamp((this.vx-this.anim.groundSpeed)/(this.c.run*.23),-1,1);
+    this.anim.accel=lerp(this.anim.accel,delta,.34);
+    this.anim.groundSpeed=this.vx;
     this.postMove();
   }
   tickBuffs() {
@@ -350,7 +354,8 @@ export class Fighter {
         this.anim.squash = Math.min(this.anim.squash, 0.93);
       }
       this.facing = Math.sign(inp.x);
-      const target = inp.x * c.run * this.spd * (Math.abs(inp.x) > 0.75 ? 1 : 0.55);
+      const pressure=clamp((Math.abs(inp.x)-.2)/.8,0,1);
+      const target=this.facing*c.run*this.spd*(.09+.91*pressure*(.62+.38*pressure));
       // Brake until velocity actually crosses zero, including the frames after facing flips.
       const reverse = this.vx * target < 0;
       this.vx = approach(this.vx, target, c.run * this.spd * (reverse ? 0.42 : 0.24));
@@ -724,6 +729,7 @@ export class Fighter {
       this.bufferAction({ x: 0, y: 0, jumpP: true });
     }
     this.edgeJump = 0; this.landingJump = 0;
+    this.anim.impact=clamp(-vyT/this.c.fall,.18,1.35);
     const hardLanding = vyT < -12;
     this.anim.squash = hardLanding ? 0.74 : 0.88;
     if (this.state === 'special' && SPECIAL_LAND[this.c.id] && SPECIAL_LAND[this.c.id](this, g)) return;
@@ -863,8 +869,8 @@ export class Fighter {
       case 'run': {
         const speed = Math.min(1.15, Math.abs(this.vx) / c.run);
         const phase = lerp(this.prior.stride, this.stridePhase, alpha);
-        stridePose(P, this, phase, speed);
-        carryStride(P, this, phase, speed);
+        stridePose(P, this, phase-Math.PI/2, speed);
+        carryStride(P, this, phase-Math.PI/2, speed);
         bob = 0.035 * Math.abs(Math.cos(phase)) * speed;
         rate = 38;
         break;
@@ -880,6 +886,10 @@ export class Fighter {
         P.aRx = -0.50 - rise * 0.84; P.aLx = 0.16 + rise * 0.38;
         P.eR = -0.52; P.eL = -0.38; P.hx = drift * 0.12 + fall * 0.13;
         P.hd = -rise * 0.18 + fall * 0.19; P.stretch = this.fastFall ? 0.10 : 0.03 * rise;
+        const push=clamp((rise-.34)/.66,0,1);
+        // The trailing leg finishes the push while the lead knee drives up.
+        P.lRx+=push*.60;P.kR*=1-.76*push;P.lLx-=.32*push;
+        P.hy+=.16*(rise-fall);P.aLx+=.26*rise;P.hx+=.13*rise-.12*fall;
         if (st === 'airdodge') {
           const slip = Math.sin(Math.PI * clamp(f / 28, 0, 1));
           P.crouch = 0.38 * slip; P.hx += 0.52 * slip; P.lean = this.adx * this.facing * 0.42 * slip;
@@ -948,6 +958,14 @@ export class Fighter {
       case 'grab': P.aRx = -1.5; P.aLx = -1.5; P.hx = 0.3; P.aRz = 0.2; P.aLz = -0.2; break;
       case 'grabbed': P.aRx = -2.6 + Math.sin(time * 20) * 0.3; P.aLx = -2.4; P.hx = -0.3; P.hd = -0.3; break;
     }
+    // The knees take the impact first. The chest settles over the following
+    // frames even when the player has already regained movement control.
+    if(this.grounded && !this.victory && ['landing','idle','run'].includes(st)){
+      const impact=A.impact;
+      P.hx+=impact*.23;P.crouch+=impact*.46;P.eL-=impact*.19;P.eR-=impact*.23;
+      P.aLz+=impact*.19;P.aRz-=impact*.19;
+    }
+    A.impact*=Math.exp(-dt*13);
     const k = 1 - Math.exp(-dt * rate);
     const onContact = st === 'attack' && f >= this.move.hb[0].f0 - 1
       || st === 'special' && this.specData.cueFrame >= f - 1 && this.specData.cueFrame <= f
@@ -965,7 +983,14 @@ export class Fighter {
     if (r.elbowL) r.elbowL.rotation.x = p.eL;
     if (r.kneeR) r.kneeR.rotation.x = p.kR;
     if (r.kneeL) r.kneeL.rotation.x = p.kL;
-    r.weapon.rotation.x = p.wrist;
+    // The palm carries the hilt. Lead with the knuckles on contact, open the
+    // off hand for balance, then let it rebound with the forearm.
+    if(r.wristR){
+      const stride=st==='run'?Math.cos(lerp(this.prior.stride,this.stridePhase,alpha))*Math.min(1,Math.abs(this.vx)/c.run):0;
+      r.wristR.rotation.set(.52*p.wrist+.12*stride,0,-.12*p.aRz);
+      if(r.wristL)r.wristL.rotation.set(-.13*stride-.15*p.aLx,0,-.23*p.aLz);
+    }
+    r.weapon.rotation.x = p.wrist * (r.wristR ? .48 : 1);
     const planted=this.grounded && (st==='idle'||st==='attack'||st==='crouch');
     const spread=planted ? .055+.105*c.weight+.11*p.crouch : .025;
     r.legR.rotation.z=lerp(r.legR.rotation.z,-spread,k);
@@ -1016,7 +1041,9 @@ export class Fighter {
     // position
     const recoil = st === 'hitstun' ? Math.max(0, 1 - f / 5) : 0;
     this.samplePosition(alpha);
-    if (this.grounded && !this.victory && ['run', 'idle', 'landing', 'jumpsquat', 'crouch', 'shield'].includes(st)) {
+    const ground=bodyMotion(this,p,lerp(this.prior.stride,this.stridePhase,alpha),sy,sxz,dt,time);
+    if(ground!==null) bob=ground*this.size;
+    else if (this.grounded && !this.victory && ['run', 'idle', 'landing', 'jumpsquat', 'crouch', 'shield'].includes(st)) {
       bob += soleOffset(r, p) * this.size * sy;
     }
     r.root.position.set(this.renderX + this.hurtX * recoil * 0.075 + p.shift * this.size * this.facing, this.renderY + bob + p.lift * this.size, 0);
