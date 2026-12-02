@@ -5,6 +5,7 @@ import * as THREE from '../../lib/three.module.min.js';
 import { modelTorso, organicBox, paintedFace } from './hero-sculpt.js';
 
 import { fitHeads, hasHeadArt } from './head-models.js';
+import { hasBody, hasFullBody } from './body-models.js';
 import { tailor } from './regalia.js';
 import { sculptLimbs } from './limb-sculpt.js';
 
@@ -765,9 +766,12 @@ export function wardrobeFor(character) {
       return organicBox(character.id,w,h,d,color);
     },
     dress(definition,attach) {
-      modelTorso(definition,character);
-      sculptLimbs(definition,character);
-      if(character.id==='gogo' && hasHeadArt(character.id)){
+      const full = hasFullBody(character.id);
+      if (!full) {
+        modelTorso(definition,character);
+        sculptLimbs(definition,character);
+      }
+      if(!full && character.id==='gogo' && hasHeadArt(character.id)){
         const p=definition.torso,index=p.m.findIndex(g=>g.type==='CapsuleGeometry');
         if(index>=0)p.m.splice(index,1)[0].dispose();
         oval(p,0,.43,0,.40,.34,.395,'#f5c626');
@@ -777,7 +781,7 @@ export function wardrobeFor(character) {
       // A rigid shoe sole and its fittings rotate as one about the ankle.
       // Tag complete pieces before batching so the raised front of a running
       // shoe does not acquire shin weights just because it sits above the heel.
-      if(!['fizz','skiff','hip-hop'].includes(character.id)){
+      if(!full && !['fizz','skiff','hip-hop'].includes(character.id)){
         for(const leg of [definition.legL,definition.legR]){
           for(const shape of [...leg.m,...leg.k,...leg.g]){
             shape.computeBoundingBox();
@@ -791,6 +795,16 @@ export function wardrobeFor(character) {
         }
       }
       tailor(definition,character,attach);
+      if (hasBody(character.id)) {
+        // Head fittings, weapons, garment hinges and vehicle controls are separate.
+        const replaced = full ? [definition.torso, definition.armR, definition.armL, definition.legR, definition.legL] : [definition.torso];
+        for (const piece of replaced) {
+          for (const batch of [piece.m,piece.k,piece.g]) {
+            for (const geometry of batch) geometry.dispose();
+            batch.length = 0;
+          }
+        }
+      }
       replaceSignatureHead(definition.head,character.id);
     },
     surface(geometry,color,options) { surface(geometry,tileFor(character,color,options)); },

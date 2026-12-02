@@ -191,7 +191,7 @@ function disposeRig(rig) {
     if (o.skeleton) skeletons.add(o.skeleton);
     if (o.material) materials.add(o.material);
   });
-  for (const geometry of geometries) geometry.dispose();
+  for (const geometry of geometries) if (!geometry.userData.sharedBody) geometry.dispose();
   for (const skeleton of skeletons) skeleton.dispose();
   for (const material of materials) material.dispose();
 }

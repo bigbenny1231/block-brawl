@@ -45,9 +45,9 @@ function jointGeometry(source, pivot, tip) {
   return geo;
 }
 
-function hinge(parts, pivot, tip) {
+function hinge(parts, pivot, tip, skeletonOnly = false) {
   const meshes = parts.children.filter(o => o.isMesh);
-  if (!meshes.length) return null;
+  if (!meshes.length && !skeletonOnly) return null;
   const upper = new THREE.Bone(), lower = new THREE.Bone();
   lower.position.y = pivot;
   upper.add(lower);
@@ -57,8 +57,9 @@ function hinge(parts, pivot, tip) {
   }
   upper.updateMatrixWorld(true);
   // Bind in limb-local space. The enclosing hierarchy supplies the world transform.
-  const skeleton = new THREE.Skeleton(bones);
   parts.add(upper);
+  if (!meshes.length) return lower;
+  const skeleton = new THREE.Skeleton(bones);
   for (const mesh of meshes) {
     const skin = new THREE.SkinnedMesh(jointGeometry(mesh.geometry, pivot, tip), mesh.material);
     skin.bind(skeleton, new THREE.Matrix4());
@@ -69,11 +70,11 @@ function hinge(parts, pivot, tip) {
   return lower;
 }
 
-export function articulate(rig, fullBody = false) {
+export function articulate(rig, fullBody = false, skeletonOnly = false) {
   const elbow = rig.weapon.position.y * 0.48;
   const wrist=fullBody ? rig.weapon.position.y*.87 : undefined;
-  rig.elbowL = hinge(rig.armL.children[0], elbow, wrist);
-  rig.elbowR = hinge(rig.armR.children[0], elbow, wrist);
+  rig.elbowL = hinge(rig.armL.children[0], elbow, wrist, skeletonOnly);
+  rig.elbowR = hinge(rig.armR.children[0], elbow, wrist, skeletonOnly);
   if(fullBody){rig.wristL=rig.elbowL?.children[0];rig.wristR=rig.elbowR?.children[0];}
   if (rig.elbowR) {
     (rig.wristR || rig.elbowR).add(rig.weapon);
@@ -81,12 +82,12 @@ export function articulate(rig, fullBody = false) {
   }
   const knee = -rig.legR.position.y * 0.50;
   const ankle = fullBody && !rig.rearLegs ? knee*1.68 : undefined;
-  rig.kneeL = hinge(rig.legL.children[0], knee, ankle);
-  rig.kneeR = hinge(rig.legR.children[0], knee, ankle);
+  rig.kneeL = hinge(rig.legL.children[0], knee, ankle, skeletonOnly);
+  rig.kneeR = hinge(rig.legR.children[0], knee, ankle, skeletonOnly);
   if(ankle !== undefined && rig.kneeR && rig.kneeL){
     rig.ankleL=rig.kneeL.children[0];rig.ankleR=rig.kneeR.children[0];
     const height=rig.head.position.y*.42;
-    const spine=hinge(rig.torso,height);
+    const spine=hinge(rig.torso,height,undefined,skeletonOnly);
     if(spine){
       rig.spine=spine;
       const attachments=[rig.head,rig.armR,rig.armL,rig.cape,
