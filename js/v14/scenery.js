@@ -1,4 +1,5 @@
 import * as THREE from '../../lib/three.module.min.js';
+import { gunzipSync } from '../../lib/fflate-gunzip.min.js';
 import { installBodies } from './body-models.js';
 import { installHeadArt } from './head-models.js';
 import { mulberry } from '../stages.js';
@@ -31,15 +32,15 @@ export async function loadArt() {
 }
 
 async function loadBodies(loader) {
-  const [paint,finish,response] = await Promise.all([
-    loader.loadAsync(artURL('body-paint')),
-    loader.loadAsync(artURL('body-finish')),
-    fetch(new URL('../../art/v14/body-forms.bin',import.meta.url))
+  const [response, finish] = await Promise.all([
+    fetch(new URL('../../art/v14/fighter-detail.bin.gz', import.meta.url)),
+    loader.loadAsync(artURL('fighter-microfinish')),
   ]);
-  if (!response.ok) throw Error('Could not load fighter bodies');
-  paint.colorSpace = THREE.SRGBColorSpace;
-  paint.anisotropy = 4;
-  installBodies(await response.arrayBuffer(), paint, finish);
+  if (!response.ok) throw Error('Could not load fighter detail');
+  finish.wrapS = finish.wrapT = THREE.RepeatWrapping;
+  finish.anisotropy = 4;
+  const compressed = new Uint8Array(await response.arrayBuffer());
+  installBodies(gunzipSync(compressed).buffer, finish);
 }
 
 async function loadHeads(loader) {

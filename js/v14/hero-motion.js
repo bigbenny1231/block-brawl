@@ -132,3 +132,26 @@ export function compactGuard(f, pose) {
   pose.eR = Math.min(pose.eR, -.43);
   pose.eL = Math.min(pose.eL, -.64);
 }
+
+export function showcaseStance(f, pose, breath) {
+  if (f.id === 'gammoth') {
+    pose.aRx = .18;
+    pose.aLx = -0.21;
+    pose.aRz = -0.095;
+    pose.aLz = .18;
+    pose.eR = -0.53 + breath * .052;
+    pose.eL = -0.79 - breath * .042;
+    pose.hx = .088;
+    pose.hy = -0.12;
+    pose.crouch = .115;
+  } else if (f.id === 'rivet') {
+    pose.aRx = .12;
+    pose.aLx = -0.49;
+    pose.aRz = -0.17;
+    pose.aLz = .22;
+    pose.eR = -0.48;
+    pose.eL = -0.62;
+    pose.hx = .025;
+    pose.hy = -0.09;
+  }
+}

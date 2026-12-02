@@ -62,7 +62,7 @@ const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.5, 12
 const showCam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-world.environment = envTex; show.environment = envTex; show.environmentIntensity = 0.42;
+world.environment = envTex; show.environment = envTex; show.environmentIntensity = 0.48;
 
 let composer, renderPass;
 function buildComposer() {
@@ -133,21 +133,23 @@ let showFx;
 const showStuff = {};
 function buildShowScene() {
   addVista(show, 'stadium');
-  // pedestal: stacked voxel disc
+  // Bevelled exhibition plinth. Its top stays at the fighter's plant height.
   const ped = new THREE.Group();
-  const pm = new THREE.MeshStandardMaterial({ color: '#243044', roughness: 0.46, metalness: 0.45 });
-  const gm = new THREE.MeshStandardMaterial({ color: '#455572', roughness: 0.48, metalness: 0.38 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.0, 0.4, 32), pm); base.position.y = 0.2; base.receiveShadow = true; base.castShadow = true;
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.83, 1.92, 0.08, 32), gm); rim.position.y = 0.42;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.86, 0.018, 6, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.4, 0.4), toneMapped: false }));
+  const pm = new THREE.MeshStandardMaterial({ color: '#17222f', roughness: 0.39, metalness: 0.53 });
+  const gm = new THREE.MeshStandardMaterial({ color: '#344455', roughness: 0.35, metalness: 0.52 });
+  const profile = [[0,0],[1.99,0],[2.0,.028],[1.96,.10],[1.83,.14],[1.76,.34],[1.80,.37],[1.84,.41],[0,.41]]
+    .map(([radius, height]) => new THREE.Vector2(radius, height));
+  const base = new THREE.Mesh(new THREE.LatheGeometry(profile, 72), pm); base.receiveShadow = true; base.castShadow = true;
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.80, 1.86, 0.08, 72), gm); rim.position.y = 0.42;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.84, 0.010, 8, 90), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.4, 0.4), toneMapped: false }));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.43;
   rim.receiveShadow = true;
   ped.add(base, rim, ring); show.add(ped); showStuff.ring = ring; showStuff.ped = ped;
-  const key = new THREE.DirectionalLight('#fff1e0', 2.2); key.position.set(3, 8, 6); key.castShadow = true;
-  key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 6; key.shadow.camera.bottom = -2; key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
-  const rimA = new THREE.DirectionalLight('#ff6a20', 3.0); rimA.position.set(-5, 4, -5);
-  const rimB = new THREE.DirectionalLight('#6a8aff', 1.6); rimB.position.set(5, 3, -4);
-  show.add(key, rimA, rimB, new THREE.HemisphereLight('#d5e2fb', '#403742', 0.65));
+  const key = new THREE.DirectionalLight('#ffe9d2', 2.29); key.position.set(-3.4, 5.9, 5.7); key.castShadow = true;
+  key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 6; key.shadow.camera.bottom = -2; key.shadow.bias = -0.00025; key.shadow.normalBias = 0.012;
+  const rimA = new THREE.DirectionalLight('#f3a465', 2.3); rimA.position.set(-5, 4, -5);
+  const rimB = new THREE.DirectionalLight('#87b3ff', 2.22); rimB.position.set(5, 3, -4);
+  show.add(key, rimA, rimB, new THREE.HemisphereLight('#d8e8ff', '#564f5b', 0.67));
   const fill = new THREE.DirectionalLight('#e4efff', 0); fill.position.set(-2, 3, 8); show.add(fill); showStuff.fill = fill;
   showStuff.rimA = rimA;
   showFx = new FX(show);
@@ -169,8 +171,7 @@ function setShowPuppet(charId, victory, cos = {}) {
   const col = new THREE.Color(CHARS[charId].color);
   showStuff.rimA.color.copy(col).lerp(new THREE.Color('#fff3d6'), 0.64);
   showStuff.ring.material.color.copy(col).multiplyScalar(1.7);
-  showFx.burst(0, 1.2, 0, CHARS[charId].color, 40, 6, 0.8, 0.25, { drag: 2 });
-  showFx.ring(0, 0.5, 0, 4, 0.5, CHARS[charId].color, true);
+  if (!stub.reducedMotion) showFx.burst(0, .52, -.4, CHARS[charId].color, 14, 2.1, 0.55, 0.16, { drag: 3 });
   layoutShowCam();
 }
 function layoutShowCam() {
@@ -181,7 +182,7 @@ function layoutShowCam() {
   showCam.position.set(0.6, h * 0.55 + 0.6, dist);
   showCam.lookAt(0, h * 0.52, 0);
   const w = innerWidth, hh = innerHeight;
-  if (showMode === 'select' && !portrait) showCam.setViewOffset(w, hh, w * 0.12, hh * 0.04, w, hh);
+  if (showMode === 'select' && !portrait) showCam.setViewOffset(w, hh, w * 0.12, hh * 0.065, w, hh);
   else if (showMode === 'results' && !portrait) showCam.setViewOffset(w, hh, -w * 0.02, 0, w, hh);
   else if (showMode === 'locker' && !portrait) showCam.setViewOffset(w, hh, w * 0.1, hh * 0.02, w, hh);
   else showCam.clearViewOffset();
@@ -1616,9 +1617,9 @@ function loop(now) {
       if (mode === 'select' && !p.game.reducedMotion && p.state === 'idle' && p.demoT > 0.35 && !p.demoDone && !p.victory) { p.demoDone = true; p.moveKey = 'ftilt'; p.move = p.moves.ftilt; p.state = 'attack'; p.stateT = 0; }
       if (p.state === 'attack') { p.stateT += dt / DT; if (p.stateT >= p.move.t) { p.state = 'idle'; p.stateT = 0; } }
       showStuff.ped.rotation.y += dt * 0.3;
-      showStuff.fill.intensity = mode === 'locker' ? 0.85 : 0.72;
+      showStuff.fill.intensity = mode === 'locker' ? 0.55 : 0.38;
       const turn = p.game.reducedMotion ? 0 : Math.sin(time * 0.58);
-      p.rig.root.rotation.y = mode === 'select' ? turn * 0.20 - 0.66 : mode === 'locker' ? turn * 0.35 - 0.95 : -0.25;
+      p.rig.root.rotation.y = mode === 'select' ? turn * 0.22 - 0.43 : mode === 'locker' ? turn * 0.35 - 0.95 : -0.25;
       p.animate(dt, time);
       if (Math.random() < dt * 20) showFx.spawn((Math.random() - 0.5) * 4, 0.4, (Math.random() - 0.5) * 4, 0, 1 + Math.random() * 2, 0, ...new THREE.Color(CHARS[p.id].color).multiplyScalar(2).toArray(), 2, 0.08 + Math.random() * 0.1, 0, 0, 0);
     }
