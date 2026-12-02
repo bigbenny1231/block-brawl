@@ -1,10 +1,11 @@
-const CACHE = 'bb-v19-bodies';
-const PREVIOUS_CACHE = 'bb-v18-performance';
+const CACHE = 'bb-v20-fighter-contact';
+const PREVIOUS_CACHE = 'bb-v19-bodies';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope);
 const entry = 'js/v14/main.js';
 const assets = [
   'index.html', 'css/style.css?v=9', 'css/v12-combat.css', 'manifest.json',
+  'js/v14/body-sculpt.js', 'js/v14/body-skinning.js', 'js/v14/strike-contact.js',
   'js/v14/body-models.js', 'art/v14/body-forms.bin', 'art/v14/body-paint.webp', 'art/v14/body-finish.webp', 'js/v14/performance.js', 'js/v14/regalia.js', 'js/v14/body-motion.js', 'js/v14/stages.js', 'js/v14/scenery.js', 'js/v14/sculpt.js',
   'js/v14/head-models.js', 'js/v14/limb-sculpt.js', 'art/v14/head-forms.bin', 'art/v14/head-paint.webp',
   'js/v14/hero-sculpt.js', 'js/v14/hero-motion.js', 'js/v14/costumes.js', 'art/v14/costume-materials.webp', 'art/v14/fighter-portraits.webp',

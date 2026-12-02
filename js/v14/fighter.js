@@ -1,7 +1,7 @@
 // Block Brawl - fighter state machine, physics, moves, procedural animation
 import * as THREE from '../../lib/three.module.min.js';
 import { CHARS, buildChar, BASE_YAW } from '../characters.js';
-import { SPECIALS, SPECIAL_POSES, VICTORY_POSES, MOVE_MODS, SPECIAL_LAND, SIGNATURE_VICTORY } from '../v11/specials.js';
+import { SPECIALS, SPECIAL_POSES, VICTORY_POSES, MOVE_MODS, SPECIAL_LAND, SIGNATURE_VICTORY, GAMMOTH_CLAP } from '../v11/specials.js';
 import { applyStrikeBody, motionFor, strikeShape } from '../v12/combat-motion.js';
 
 import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../v13/articulation.js';
@@ -10,7 +10,9 @@ import { fitBody, hasFullBody } from './body-models.js';
 import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
 import { signatureGuard, signatureStrike, carryStride } from './hero-motion.js';
-import { attackLimb, choreograph, shoulders } from './performance.js';
+import { attackLimb, choreograph, shoulders, gammothGuard, gammothSpecial, reactToStrike } from './performance.js';
+import { closeHands } from './body-sculpt.js';
+import { aimStrike, meetClap, strikePath } from './strike-contact.js';
 import { dressDynamics } from './regalia.js';
 import { bodyMotion, cycleLength } from './body-motion.js';
 import { wardrobeFor } from './costumes.js';
@@ -145,7 +147,7 @@ export class Fighter {
     this.size = this.baseSize || 1;
     this.anim.yaw = facing * BASE_YAW; this.anim.tilt = 0; this.anim.flip = 0;
     this.anim.alpha = 1; this.anim.groundSpeed = 0; this.anim.accel=0; this.anim.contactBlend=0; this.anim.impact=0; this.anim.squash = 1;
-    this.hurtPower = 0; this.queuedInput = null; this.queueLeft = 0;
+    this.hurtPower = 0; this.hurtFrame = -1; this.strikeContact = null; this.queuedInput = null; this.queueLeft = 0;
     this.edgeJump = 0; this.landingJump = 0; this.stridePhase = 0;
     this.jabBeat=0;this.jabRest=0;this.introFrame=null;
     Object.assign(this.pose, N0);
@@ -154,6 +156,7 @@ export class Fighter {
   }
   setState(s) {
     if(s!=='idle' && s!=='attack'){this.jabRest=0;this.jabBeat=0;}
+    if (s !== 'attack') this.strikeContact = null;
     this.state=s;this.stateT=0;
   }
   captureRenderState() {
@@ -194,6 +197,11 @@ export class Fighter {
   // ------------------------------------------------------------ update
   update(inp) {
     const g = this.game, c = this.c;
+    // Hold both sides on the same contact frame regardless of update order.
+    if (this.state === 'hitstun' && this.hurtFrame === g.frame) {
+      this.bufferAction(inp);
+      return;
+    }
     inp = this.resolveAction(inp);
     this.anim.t += DT;
     if (this.landingJump > 0) this.landingJump--;
@@ -426,6 +434,7 @@ export class Fighter {
     }
     this.jabBeat=key==='jab' && this.jabRest>0 ? (this.jabBeat+1)%3 : 0;
     this.jabRest=key==='jab' ? 12 : 0;
+    this.strikeContact = null;
     this.moveKey = key; this.move = this.moves[key]; this.hitIds.clear(); this.setState('attack');
   }
   updateAttack(inp) {
@@ -441,7 +450,7 @@ export class Fighter {
       const reach = first.r * sz;
       if (first.radial) {
         g.fx.ring(x, y, 0.85, reach * 1.32, 0.18, this.c.fx[1], true);
-      } else {
+      } else if (!this.strikeGuide) {
         const sweep = SWEEP_ANGLES[this.moveKey] ?? 0, angle = this.facing > 0 ? sweep : Math.PI - sweep;
         const quick = this.moveKey === 'jab';
         g.fx.accent(quick ? 'trail' : this.motion.trail, x, y,
@@ -452,7 +461,7 @@ export class Fighter {
     if (m.armor && f >= m.armor[0] && f <= m.armor[1]) this.armor = true;
     if (m.rehit && f % m.rehit === 0) this.hitIds.clear();
     if (m.onFrame) m.onFrame(this, f, g);
-    for (const hb of m.hb) if (f >= hb.f0 && f <= hb.f1) g.hitCheck(this, sz === 1 ? hb : { ...hb, r: hb.r * sz }, this.x + hb.x * sz * this.facing, this.y + hb.y * sz, hb.radial ? 0 : this.facing);
+    for (const hb of m.hb) if (f >= hb.f0 && f <= hb.f1) g.hitCheck(this, sz === 1 ? hb : { ...hb, r: hb.r * sz }, this.x + hb.x * sz * this.facing, this.y + hb.y * sz, hb.radial ? 0 : this.facing, !hb.radial);
     if (f >= m.t) this.setState(this.grounded ? 'idle' : 'air');
   }
 
@@ -501,6 +510,7 @@ export class Fighter {
     this.specData.cueFrame = this.stateT;
     const color = this.c.fx[1];
     const size = clamp(reach, 0.65, 1.6);
+    if (this.id === 'gammoth' && this.spec === 'n') return; // The palms emit their own shockwave.
     if (kind === 'burst') {
       this.game.fx.ring(x, y, 0.85, size * 1.9, 0.22, color);
       return;
@@ -764,13 +774,13 @@ export class Fighter {
     const dmg = hb.dmg * (hb.weak ? (att ? att.powerMul : 1) : pow);
     const d = dir || Math.sign(this.x - hx) || (att ? att.facing : 1);
     if (this.buffs.barrier > 0) {
-      this.showGuardContact(hx, hy, d, true);
+      this.showGuardContact(hx, hy, Math.sign(this.x - hx) || d, true);
       this.buffs.barrier = 0; g.sfx('shieldbreak'); g.hitstop(4);
       this.invuln = 30; return 'shield';
     }
     if (this.state === 'shield') {
       const willBreak = this.shieldHP <= dmg * 1.3;
-      this.showGuardContact(hx, hy, d, willBreak);
+      this.showGuardContact(hx, hy, Math.sign(this.x - hx) || d, willBreak);
       this.shieldHP -= dmg * 1.3; this.shieldStun = Math.round(4 + dmg * 0.6);
       this.vx = (dir || Math.sign(this.x - hx) || 1) * Math.min(10, 2 + dmg * 0.5);
       g.sfx('shield'); g.hitstop(3);
@@ -806,6 +816,7 @@ export class Fighter {
     const counter = !!att && this.state === 'attack' && this.stateT < this.move.hb[0].f0;
     this.launched = spd > 15;
     this.setState('hitstun');
+    this.hurtFrame = g.frame;
     this.upUsed = false; this.airDodged = false; this.rushUsed = false; this.blinkUsed = false; this.fastFall = false; this.anim.alpha = 1;
     if (att) { this.lastHitter = att; this.lastHitT = g.frame; } this.hitFlash = 6;
     if (spd > 13) this.facing = -Math.sign(kx) || this.facing;
@@ -856,6 +867,7 @@ export class Fighter {
         if (st === 'idle') {
           readyPose(P, this, breathe);
           signatureGuard(P, c.id, breathe);
+          if (this.id === 'gammoth') gammothGuard(P, breathe);
           bob = breathe * 0.016;
         }
         if (st === 'landing') {
@@ -920,6 +932,11 @@ export class Fighter {
         break;
       }
       case 'special': {
+        rate = 44;
+        if (this.id === 'gammoth') {
+          gammothSpecial(P, this, f, GAMMOTH_CLAP.frame);
+          break;
+        }
         this.specialPose(P, f);
         const sinceCue = f - (this.specData.cueFrame ?? f);
         const recoil = this.specData.cueFrame == null ? 0 : Math.sin(Math.PI * clamp((sinceCue + 1) / 8, 0, 1));
@@ -930,26 +947,12 @@ export class Fighter {
         P.hy += recoil * -0.10 * this.motion.drive;
         P.stretch += recoil * (this.spec === 'up' ? 0.15 : -0.07) * this.motion.drive;
         P.shift += this.spec === 'up' ? 0 : recoil * this.motion.drive * 0.11;
-        rate = 44;
         break;
       }
-      case 'hitstun': {
-        const recoil = 1 - smooth(clamp(f / Math.max(5, this.hitstun), 0, 1));
-        const curl = this.launched ? clamp((f - 3) / 7, 0, 1) * recoil : 0;
-        P.aRx = -1.05 - recoil * 0.75 - curl * 0.62; P.aLx = -0.55 - recoil * 0.8;
-        P.aRz = -0.32 - recoil * 0.55; P.aLz = 0.28 + recoil * 0.4;
-        P.hx = -0.24 - recoil * 0.2 - this.hurtY * recoil * 0.24;
-        P.eL = -0.45 - curl * 0.65; P.eR = -0.38 - recoil * 0.72;
-        P.kL = recoil * 0.76 + curl * 0.65; P.kR = 0.19 + curl * 0.9;
-        P.hy = this.hurtX * this.facing * recoil * 0.46; P.hd = -0.27 * recoil;
-        P.lLx = -0.38 - curl * 0.6; P.lRx = 0.32 + curl * 0.46;
-        P.crouch = this.grounded ? recoil * 0.24 : curl * 0.12;
-        P.shift = this.hurtX * this.facing * this.hurtPower * recoil * 0.11;
-        P.stretch = recoil * this.hurtPower * (this.grounded ? -0.16 : 0.15);
-        P.lean = -this.hurtX * this.facing * recoil * this.hurtPower * 0.12;
+      case 'hitstun':
+        reactToStrike(P, this, f);
         rate = 55;
         break;
-      }
       case 'shield': {
         const brace = Math.min(1, this.shieldStun / 10);
         P.kR = 0.78 + brace * 0.32; P.kL = P.kR; P.lRx = -0.54; P.lLx = -0.29; P.eL = -1; P.eR = -1;
@@ -979,12 +982,14 @@ export class Fighter {
     A.impact*=Math.exp(-dt*13);
     const k = 1 - Math.exp(-dt * rate);
     const onContact = st === 'attack' && f >= this.move.hb[0].f0 - 1
-      || st === 'special' && this.specData.cueFrame >= f - 1 && this.specData.cueFrame <= f
+      || st === 'special' && (this.specData.cueFrame >= f - 1 && this.specData.cueFrame <= f
+        || this.id === 'gammoth' && this.spec === 'n' && Math.abs(f - GAMMOTH_CLAP.frame) < 1.01)
       || st === 'hitstun' && f < 2 || st === 'shield' && this.shieldStun > 0;
     for (const key in P) this.pose[key] = lerp(this.pose[key], P[key], onContact || key === 'spinY' ? 1 : k);
     const p = this.pose;
     // Keep the rig full-width while the model turns independently of the hitbox direction.
-    A.yaw = lerp(A.yaw, this.facing * BASE_YAW, 1 - Math.exp(-dt * 20));
+    const turnRate = st === 'attack' ? Math.max(24, 230 / this.move.hb[0].f0) : 20;
+    A.yaw = lerp(A.yaw, this.facing * BASE_YAW, 1 - Math.exp(-dt * turnRate));
     // apply
     r.armR.rotation.set(p.aRx, p.shoulderYaw, -0.08 + p.aRz);
     r.armL.rotation.set(p.aLx, 0, 0.08 + p.aLz);
@@ -1038,8 +1043,8 @@ export class Fighter {
     if (A.flip > 0) spinZ = -this.facing * (1 - A.flip) * Math.PI * 2 * (c.id === 'malgore' ? 0 : 1);
     if (st === 'hitstun') {
       const recoil = 1 - smooth(clamp(f / Math.max(5, this.hitstun), 0, 1));
-      const turns = Math.min(3, Math.max(1, Math.round(this.hitstun / 25)));
-      const rotation = this.launched ? easeOut(clamp((f - 2) / Math.max(1, this.hitstun - 3), 0, 1)) * turns * Math.PI * 2 : 0;
+      const turns = this.hurtPower > 0.86 && this.hitstun > 38 ? 2 : 1;
+      const rotation = this.launched ? smooth(clamp((f - 2) / Math.max(1, this.hitstun - 4), 0, 1)) * turns * Math.PI * 2 : 0;
       spinZ = -this.hurtX * (0.23 * recoil + rotation);
     }
     else if (st === 'helpless') spinZ = Math.sin(time * 5) * 0.15;
@@ -1062,13 +1067,17 @@ export class Fighter {
     }
     r.root.position.set(this.renderX + this.hurtX * recoil * 0.075 + p.shift * this.size * this.facing, this.renderY + bob + p.lift * this.size, 0);
     const fz = A.fuse || 0; r.root.scale.setScalar(this.size * (1 + fz * 0.25 + (fz > 0 ? Math.sin(time * 40) * 0.03 * fz : 0)));
+    if (st === 'attack') aimStrike(this, f);
+    if (st === 'special' && this.id === 'gammoth' && this.spec === 'n') meetClap(this, f, GAMMOTH_CLAP);
+    closeHands(this, dt, onContact);
+    r.updateBodySkin?.();
     // tint / flash
     const mats = r.mats;
     let em = 0, ec = 0xffffff;
-    r.contact.strength.value = this.hitFlash > 0 ? this.hitFlash / 6 * 1.7 : 0;
+    r.contact.strength.value = this.hitFlash > 0 ? this.hitFlash / 6 * 1.32 : 0;
     if (this.hitFlash > 0) {
       r.contact.center.value.set(this.renderX + (this.contactX ?? 0), this.renderY + (this.contactY ?? this.h * 0.5));
-      r.contact.radius.value = this.h * 0.78;
+      r.contact.radius.value = this.h * 0.49;
       em = this.hitFlash / 6 * 0.11;
     }
     else if (A.fuse > 0) { em = (Math.sin(time * (10 + A.fuse * 30)) * 0.5 + 0.5) * A.fuse; }
@@ -1096,6 +1105,12 @@ export class Fighter {
     if (this.buffs.barrier > 0 && st !== 'shield') { sh.visible = true; sh.scale.setScalar(this.guardRadius() / this.size); sh.material.uniforms.k.value = 0.7; }
   }
   get activeLimb(){return attackLimb(this);}
+  get strikeGuide() { return strikePath(this); }
+  noteStrikeContact(x, y) {
+    const last = this.strikeContact;
+    if (last && (this.stateT !== last.frame || Math.abs(last.x - this.x) <= Math.abs(x - this.x))) return;
+    this.strikeContact = { x, y, frame: this.stateT };
+  }
   strikePose(P, [windup, contact], f, first, last, end, key = this.moveKey) {
     // Drive continuously through the windup into the exact pose on the first active frame.
     const style = this.motion;

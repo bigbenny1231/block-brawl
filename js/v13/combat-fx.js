@@ -37,10 +37,12 @@ export class CombatFX extends FX {
       const special = f.state === 'special' && cue != null && f.stateT >= cue && f.stateT <= cue + 8;
       const kind = launch ? 'launch' : (attack || special ? 'swing' : '');
       if (kind && (dt > 0 || kind !== ribbon.kind) && !f.entrance && f.rig.spin.visible) {
+        const guide = attack && f.strikeGuide;
         if (launch) this.tip.set(f.renderX, f.renderY + f.h * 0.53, 0.8);
+        else if (guide) guide.end.localToWorld(this.tip.copy(guide.offset));
         else this.sampleTip(f, attack ? (f.activeLimb || strikeShape(f.moveKey).limb) : 'hand');
-        // Sword sweeps span the cutting edge, including when viewed end-on.
-        const blade = attack && f.motion.sound === 'swingBlade' && !f.activeLimb && strikeShape(f.moveKey).limb === 'hand' && f.rig.weapon.children.length;
+        // Use the same contact point for the trail and the pose.
+        const blade = guide?.blade || attack && f.motion.sound === 'swingBlade' && !f.activeLimb && strikeShape(f.moveKey).limb === 'hand' && f.rig.weapon.children.length;
         if (blade) f.rig.weapon.getWorldPosition(this.grip).lerp(this.tip, 0.38);
         ribbon.add(this.tip, this.trailClock, kind, launch ? f.color : f.c.fx[1], low, blade ? this.grip : null);
       } else if (!kind) {
@@ -79,16 +81,22 @@ export class CombatFX extends FX {
   }
 
   impact(x, y, power, color, dir, tier, reduced) {
-    this.hitSpark(x, y, power * 0.72, color, dir);
-    if (tier === 'light') return;
     const [dx, dy] = dir || [1, 0.18];
     const angle = Math.atan2(dy, dx);
-    const launch = tier === 'launch', counter = tier === 'counter';
-    const long = launch ? 4.35 : counter ? 3.35 : 2.8;
-    this.accent('trail', x + dx * 0.48, y + dy * 0.48, long, launch ? 1.07 : 0.74,
-      angle, counter ? '#ffd18a' : color, launch ? 0.24 : 0.17, 0.37, reduced ? 0.54 : 0.83);
-    this.ring(x, y, 1, launch ? 3.25 : 2.0, launch ? 0.28 : 0.19, counter ? '#ffd18a' : color);
-    if (launch && !reduced) this.flash(x, y, 0.96, 2.3, 0.13, '#fff5cf');
+    const strength = THREE.MathUtils.clamp(power / 23, 0.18, 1.2);
+    const light = tier === 'light', launch = tier === 'launch', counter = tier === 'counter';
+    const tint = counter ? '#ffd18a' : color;
+    const core = light ? 0.56 : launch ? 1.52 : 1.10;
+    // Keep the center brief and small enough to see the limb and the recoil.
+    this.accent('impact', x, y, core, core * 0.72, angle, '#fff3de', 0.078, 0.08, 0.88);
+    this.burst(x, y, 0.94, tint, reduced ? 6 : Math.round(6 + strength * 12),
+      5 + strength * 11, light ? 0.17 : 0.27, 0.125 + strength * 0.08,
+      { drag: 5, flat: true, bright: 2.1, dir: [dx, dy] });
+    if (light) return;
+    this.accent('trail', x + dx * 0.58, y + dy * 0.58, launch ? 2.75 : 1.98, launch ? 0.64 : 0.44,
+      angle, tint, launch ? 0.20 : 0.14, 0.29, reduced ? 0.43 : 0.76);
+    this.ring(x, y, 0.9, launch ? 2.75 : 1.67, launch ? 0.22 : 0.16, tint);
+    if (launch && !reduced) this.flash(x, y, 0.96, 1.23, 0.094, '#fff5cf');
   }
 
   guardSpark(x, y, angle, broken = false) {
