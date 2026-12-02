@@ -69,7 +69,7 @@ export function fitHeads(rig,c,cos){
     if(hinge.parent!==rig.head||motion==='hair')return true;
     hinge.traverse(o=>o.geometry?.dispose());rig.head.remove(hinge);return false;
   });
-  const material=new THREE.MeshStandardMaterial({map:paint,roughness:.87,metalness:.015});
+  const material=new THREE.MeshStandardMaterial({map:paint,roughness:.76,metalness:.015});
   rig.mats.headPaint=material;
   for(const id of ids){
     const fit=fits[id]||[c.look.frame*1.01,c.h*.255,c.look.frame*.93,-.055,0];
@@ -83,7 +83,7 @@ export function fitHeads(rig,c,cos){
   material.color=rig.mats.matte.color;material.emissive=rig.mats.matte.emissive;
   const dye=PALETTES[cos.skin]?.fn?paletteMap(cos.skin):null;
   const preserveSkin=Boolean(c.look)||['blockjack','pipper','rivet'].includes(c.id);
-  material.customProgramCacheKey=()=> 'projection-head-v1-'+Boolean(dye)+'-'+preserveSkin;
+  material.customProgramCacheKey=()=> 'projection-head-v2-'+Boolean(dye)+'-'+preserveSkin;
   material.onBeforeCompile=shader=>{
     shader.uniforms.headStrike=rig.contact?.strength || {value:0};
     shader.uniforms.headStrikeCenter=rig.contact?.center || {value:new THREE.Vector2()};
@@ -110,7 +110,7 @@ export function fitHeads(rig,c,cos){
         ${preserveSkin?'if(pigment.r>pigment.g*1.12 && pigment.g>pigment.b*1.04)amount=0.;':''}
         pigment=mix(pigment,texture(headPalette,(clamp(pigment,0.,1.)*15.+.5)/16.).rgb,amount);`:''}
       diffuseColor.rgb*=pigment;`).replace('#include <opaque_fragment>',`
-      outgoingLight=mix(diffuseColor.rgb+totalEmissiveRadiance,outgoingLight,.49);
+      outgoingLight=mix(diffuseColor.rgb+totalEmissiveRadiance,outgoingLight,.71);
       float impulse=1.-smoothstep(0.,max(.001,headStrikeRadius),distance(headWorld,headStrikeCenter));
       outgoingLight+=vec3(1.,.81,.56)*headStrike*impulse*impulse;
       #include <opaque_fragment>`);

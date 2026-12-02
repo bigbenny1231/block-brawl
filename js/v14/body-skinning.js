@@ -1,7 +1,5 @@
 import * as THREE from '../../lib/three.module.min.js';
 
-const size = 15;
-
 // The body, depth and distance passes must deform identically. Blending rigid
 // transforms here keeps the elbow and shoulder from collapsing as they turn.
 const blendSkin = `
@@ -18,7 +16,7 @@ const blendSkin = `
   skinRotation = sumRotation * invLength;
   skinShift *= invLength;
 `;
-const declarations = `
+const declarations = size => `
   uniform vec4 bodyRotation[${size}];
   uniform vec4 bodyTranslation[${size}];
   vec3 rotateBody(vec4 q, vec3 p) {
@@ -32,6 +30,7 @@ const skinPosition = `
 `;
 
 export function preserveBodyVolume(rig, mesh) {
+  const size = mesh.skeleton.bones.length;
   const rotations = Array.from({ length: size }, () => new THREE.Vector4());
   const translations = Array.from({ length: size }, () => new THREE.Vector4());
   const inverse = new THREE.Matrix4(), local = new THREE.Matrix4();
@@ -40,33 +39,43 @@ export function preserveBodyVolume(rig, mesh) {
   const applySkin = shader => {
     shader.uniforms.bodyRotation = { value: rotations };
     shader.uniforms.bodyTranslation = { value: translations };
-    shader.vertexShader = declarations + shader.vertexShader
+    shader.vertexShader = declarations(size) + shader.vertexShader
       .replace('#include <skinbase_vertex>', blendSkin)
       .replace('#include <skinnormal_vertex>', 'objectNormal = rotateBody(skinRotation, objectNormal);')
       .replace('#include <skinning_vertex>', skinPosition);
+    if (rig.cloth) {
+      shader.uniforms.clothMotion = rig.cloth.motion;
+      const attribute = shader.vertexShader.includes('attribute vec4 bodyFinish;') ? '' : 'attribute vec4 bodyFinish;';
+      shader.vertexShader = attribute + '\nuniform vec4 clothMotion;\n' + shader.vertexShader.replace(
+        'transformed = rotateBody(skinRotation, transformed) + translation;',
+        `transformed = rotateBody(skinRotation, transformed) + translation;
+          float hem = bodyFinish.w;
+          float wave = clothMotion.w > 0.0 ? sin(clothMotion.w * 5.0 + position.y * 14.0 + position.x * 25.0) * .014 : 0.0;
+          transformed += hem * vec3(clothMotion.y * .52, hem * clothMotion.z, clothMotion.x + hem * wave);`);
+    }
   };
 
   const material = mesh.material;
   const paint = material.onBeforeCompile;
   const paintKey = material.customProgramCacheKey();
   material.onBeforeCompile = shader => { paint(shader); applySkin(shader); };
-  material.customProgramCacheKey = () => paintKey + '-volume';
+  const skinKey = 'volume-' + size + '-' + Boolean(rig.cloth);
+  material.customProgramCacheKey = () => paintKey + '-' + skinKey;
 
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   const distance = new THREE.MeshDistanceMaterial();
   for (const material of [depth, distance]) {
     material.onBeforeCompile = applySkin;
-    material.customProgramCacheKey = () => 'body-volume';
+    material.customProgramCacheKey = () => skinKey;
   }
   mesh.customDepthMaterial = rig.mats.bodyDepth = depth;
   mesh.customDistanceMaterial = rig.mats.bodyDistance = distance;
 
   rig.updateBodySkin = () => {
-    mesh.updateWorldMatrix(true, false);
+    rig.face.updateWorldMatrix(true, true);
     inverse.copy(mesh.matrixWorld).invert();
     const { bones, boneInverses } = mesh.skeleton;
     for (let i = 0; i < bones.length; i++) {
-      bones[i].updateWorldMatrix(true, false);
       local.multiplyMatrices(inverse, bones[i].matrixWorld).multiply(boneInverses[i]).multiply(mesh.bindMatrix);
       q.setFromRotationMatrix(local).normalize();
       rotations[i].set(q.x, q.y, q.z, q.w);

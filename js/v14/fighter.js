@@ -9,9 +9,9 @@ import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../
 import { fitBody, hasFullBody } from './body-models.js';
 import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
-import { signatureGuard, signatureStrike, carryStride, carriedWeapon, compactGuard } from './hero-motion.js';
+import { signatureGuard, signatureStrike, carryStride, carriedWeapon, compactGuard, showcaseStance } from './hero-motion.js';
 import { attackLimb, choreograph, shoulders, gammothGuard, gammothSpecial, reactToStrike } from './performance.js';
-import { closeHands } from './body-sculpt.js';
+import { animateHands, animateCloth } from './hand-rig.js';
 import { aimStrike, meetClap, strikePath } from './strike-contact.js';
 import { dressDynamics } from './regalia.js';
 import { bodyMotion, cycleLength, plantFeet } from './body-motion.js';
@@ -869,6 +869,7 @@ export class Fighter {
           readyPose(P, this, breathe);
           signatureGuard(P, c.id, breathe);
           if (this.id === 'gammoth') gammothGuard(P, breathe);
+          if (this.game.showcase) showcaseStance(this, P, breathe);
           bob = breathe * 0.016;
         }
         if (st === 'landing') {
@@ -1081,7 +1082,8 @@ export class Fighter {
     if (ground !== null) plantFeet(this, p, stride);
     if (st === 'attack') aimStrike(this, f);
     if (st === 'special' && this.id === 'gammoth' && this.spec === 'n') meetClap(this, f, GAMMOTH_CLAP);
-    closeHands(this, dt, f, onContact);
+    animateHands(this, dt, f, onContact);
+    animateCloth(this, dt, time);
     r.updateBodySkin?.();
     // tint / flash
     const mats = r.mats;

@@ -113,16 +113,48 @@ export function aimStrike(fighter, frame) {
   reach(path, target, weight * (path.blade ? 0.59 : 0.72));
 }
 
+const wristBasis = new THREE.Matrix4();
+const wristGoal = new THREE.Quaternion(), wristParent = new THREE.Quaternion();
+const wristAcross = new THREE.Vector3(), wristUp = new THREE.Vector3(), palmNormal = new THREE.Vector3();
+const wristOrigin = new THREE.Vector3(), clapGoal = new THREE.Vector3(), limitAxis = new THREE.Vector3();
+const palms = ['R', 'L'].map(side => ({
+  side, orientation: new THREE.Quaternion(), offset: new THREE.Vector3(), limit: new THREE.Vector3(), radius: 0,
+}));
+
 export function meetClap(fighter, frame, clap) {
   const contactFrame = clap.frame;
-  const weight = smooth(frame, contactFrame - 3, contactFrame) *
+  const weight = smooth(frame, contactFrame - 4, contactFrame) *
     (1 - smooth(frame, contactFrame + 1, contactFrame + 9));
   if (weight <= 0 || !fighter.rig.wristR) return;
   const { rig, facing, size } = fighter;
-  for (const [side, depth] of [['R', 0.052], ['L', -0.052]]) {
-    target.set(fighter.renderX + facing * size * clap.reach, fighter.renderY + fighter.h * clap.height, size * (0.30 + depth * facing));
-    reach({ upper: rig['arm' + side], hinge: rig['elbow' + side], end: rig['wrist' + side],
-      offset: clapPalm }, target, weight);
+  clapGoal.set(fighter.renderX + facing * size * clap.reach, fighter.renderY + fighter.h * clap.height, size * .30);
+  for (let i = 0; i < palms.length; i++) {
+    const palm = palms[i], side = palm.side;
+    const wrist = rig['wrist' + side], arm = rig['arm' + side], elbow = rig['elbow' + side];
+    const finger = rig.handPose?.[i].digits[1][0];
+    // Point the long axis through the strike and face the palm toward its mate.
+    wristUp.set(-facing, -.13, 0).normalize();
+    palmNormal.set(0, 0, (i === 0 ? -1 : 1) * facing);
+    wristAcross.crossVectors(wristUp, palmNormal);
+    wristBasis.makeBasis(wristAcross, wristUp, palmNormal);
+    palm.orientation.setFromRotationMatrix(wristBasis);
+    palm.offset.set(0, (finger?.position.y ?? -.17) * .83, .054).applyQuaternion(palm.orientation).multiplyScalar(size);
+    arm.getWorldPosition(palm.limit).add(palm.offset);
+    palm.radius = (elbow.position.length() + wrist.position.length()) * size * .955;
+  }
+  // Agree on one point within the reach of both arms before setting the wrists.
+  for (let pass = 0; pass < 4; pass++) for (const palm of palms) {
+    limitAxis.copy(clapGoal).sub(palm.limit);
+    if (limitAxis.lengthSq() > palm.radius * palm.radius) {
+      clapGoal.copy(palm.limit).add(limitAxis.setLength(palm.radius));
+    }
+  }
+  for (const palm of palms) {
+    const side = palm.side, wrist = rig['wrist' + side];
+    target.copy(clapGoal).sub(palm.offset);
+    reach({ upper: rig['arm' + side], hinge: rig['elbow' + side], end: wrist, offset: wristOrigin }, target, weight);
+    wrist.parent.getWorldQuaternion(wristParent).invert();
+    wristGoal.multiplyQuaternions(wristParent, palm.orientation);
+    wrist.quaternion.slerp(wristGoal, weight * .98);
   }
 }
-const clapPalm = new THREE.Vector3(0, -0.17, 0.015);

@@ -5,7 +5,7 @@ import * as THREE from '../../lib/three.module.min.js';
 import { modelTorso, organicBox, paintedFace } from './hero-sculpt.js';
 
 import { fitHeads, hasHeadArt } from './head-models.js';
-import { hasBody, hasFullBody } from './body-models.js';
+import { hasBody, hasFullBody, fitSculptedHead } from './body-models.js';
 import { tailor } from './regalia.js';
 import { sculptLimbs } from './limb-sculpt.js';
 
@@ -772,7 +772,9 @@ function idolCostume(def,c,attach) {
 
 export function wardrobeFor(character) {
   return {
-    fitHeads,
+    fitHeads(rig, c, cosmetics) {
+      if (!fitSculptedHead(rig, c)) fitHeads(rig, c, cosmetics);
+    },
     independentFeet: character.id === 'fizz',
     shape(w,h,d,color) {
       if (character.look && color===character.look.skin && h>.10 && h<.15 && w>.12) {
