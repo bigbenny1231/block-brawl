@@ -89,3 +89,46 @@ export function carryStride(pose,fighter,phase,speed){
       pose.hy+=.26*wave;pose.aLz+=.27*speed;pose.wrist-=.23*speed;break;
   }
 }
+
+// Angles for the grip in its neutral carry, while the off hand balances.
+// The same wrist and grip return to the authored attack on the input frame.
+const carries = {
+  blockjack: [.35, -.51, -.22, .38],
+  bristle: [-.04, -.62, -.23, .39],
+  malgore: [.28, -.59, -.24, .35],
+  rumi: [.23, -.57, -.23, .46],
+  mira: [.31, -.56, -.25, .34],
+  zoey: [.15, -.65, -.23, .15],
+  cinderback: [.20, -.63, -.23, .31],
+  nebulo: [.12, -.68, -.24, .25],
+};
+export function carriedWeapon(f, pose) {
+  const carry = carries[f.id];
+  if (!carry || !['idle', 'run', 'air', 'airdodge', 'landing', 'jumpsquat'].includes(f.state)) return;
+  const [shoulder, elbow, away, grip] = carry;
+  const stride = f.state === 'run' ? Math.cos(f.stridePhase) * .14 : 0;
+  const air = f.state === 'air' ? Math.max(0, f.vy / f.c.jump) * .19 : 0;
+  pose.aRx = shoulder + stride - air;
+  pose.aRz = away - air * .35;
+  pose.eR = elbow - .07 * stride;
+  pose.shoulderYaw = -.17;
+  pose.wrist = grip - air * .3;
+}
+
+export function compactGuard(f, pose) {
+  if (!f.rig.spine) return;
+  if (f.state === 'idle') {
+    // Balance hand stays in front of the ribs, with space at the armpit.
+    pose.aLz = Math.max(.17, Math.min(.32, pose.aLz));
+    pose.aLx = Math.max(-.78, Math.min(.25, pose.aLx));
+    pose.eL = Math.min(pose.eL, -.49);
+    return;
+  }
+  if (f.state !== 'air' && f.state !== 'airdodge') return;
+  const fall = Math.max(0, Math.min(1, -f.vy / f.c.fall));
+  const spread = .42 + .30 * fall;
+  pose.aRz = Math.max(-spread, pose.aRz);
+  pose.aLz = Math.min(spread, pose.aLz);
+  pose.eR = Math.min(pose.eR, -.43);
+  pose.eL = Math.min(pose.eL, -.64);
+}

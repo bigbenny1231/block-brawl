@@ -26,20 +26,26 @@ export function sculptFists(geometry, id, rig) {
   const wristY = rig.armR.position.y + rig.hips.position.y + rig.spine.position.y
     + rig.elbowR.position.y + rig.wristR.position.y;
   for (const index of bases) {
-    let low = wristY;
+    let low = wristY, back = Infinity, front = -Infinity;
     for (let i = 0; i < position.count; i++) {
-      if (skinIndex.getX(i) === index && skinWeight.getX(i) >= 0.65) low = Math.min(low, position.getY(i));
+      if (skinIndex.getX(i) !== index || skinWeight.getX(i) < .65) continue;
+      low = Math.min(low, position.getY(i));
+      back = Math.min(back, position.getZ(i));
+      front = Math.max(front, position.getZ(i));
     }
-    const length = Math.max(0.06, wristY - low);
-    const knuckles = wristY - length * 0.34, radius = length * 0.32;
+    const length = Math.max(.06, wristY - low);
+    const center = Number.isFinite(back + front) ? (back + front) * .5 : 0;
+    const knuckles = wristY - length * .39;
+    const radius = Math.max(length * .55, (front - back) * .60);
     const positions = position.clone();
     for (let i = 0; i < position.count; i++) {
       if (skinIndex.getX(i) !== index || skinWeight.getX(i) < 0.53) continue;
       const y = position.getY(i), z = position.getZ(i), distance = knuckles - y;
       if (distance <= 0) continue;
-      const angle = distance / radius;
-      const bentY = knuckles - (radius - z) * Math.sin(angle);
-      const bentZ = radius - (radius - z) * Math.cos(angle);
+      const angle = Math.min(1.18, distance / radius);
+      const inner = radius - (z - center);
+      const bentY = knuckles - inner * Math.sin(angle);
+      const bentZ = center + radius - inner * Math.cos(angle);
       const weight = smooth(distance, 0, length * 0.22) * smooth(skinWeight.getX(i), 0.53, 0.86);
       positions.setY(i, THREE.MathUtils.lerp(y, bentY, weight));
       positions.setZ(i, THREE.MathUtils.lerp(z, bentZ, weight));
