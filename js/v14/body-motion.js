@@ -1,128 +1,172 @@
-// Stride length is in model units. A fast, short-legged fighter spends more
-// of the cycle airborne instead of stretching its leg or sliding the shoe.
+// The locomotion clock follows distance traveled. Support phases describe an
+// ankle traveling backward at exactly the root's forward speed.
+import { Euler, Matrix4, Quaternion, Vector3, MathUtils } from '../../lib/three.module.min.js';
 import { BASE_YAW } from '../characters.js';
 
-const TAU = 2*Math.PI;
-const clamp = (v,min,max)=>Math.max(min,Math.min(max,v));
-const mix = (a,b,t)=>a+(b-a)*t;
-const smooth = t=>t*t*(3-2*t);
-export function cycleLength(f){
-  const leg=f.rig.legR.position.y;
-  return Math.max(leg*2.25,Math.abs(f.vx)/(f.size*2.65*f.motion.stride));
+const TAU = 2 * Math.PI;
+const { clamp, lerp } = MathUtils;
+const smooth = t => t * t * (3 - 2 * t);
+const planted = new Set(['idle', 'run', 'attack', 'landing', 'jumpsquat', 'shield', 'crouch', 'grab', 'hitstun', 'special', 'spotdodge', 'dizzy']);
+const strides = {
+  bolt: [1.95, 5.05, .30], pipper: [1.76, 3.65, .35], gogo: [1.70, 4.05, .33],
+  gammoth: [1.82, 3.25, .44], ironclad: [1.72, 3.0, .49], malgore: [1.82, 3.05, .47],
+  brimshell: [1.74, 3.20, .47], 'gwi-ma': [1.76, 3.15, .46], cinderback: [1.89, 3.25, .44],
+  voidwalker: [1.71, 3.06, .40], webline: [1.86, 3.65, .37], venomaw: [1.87, 3.52, .39],
+  zoey: [1.91, 3.78, .37], 'baby-saja': [1.94, 3.79, .36],
+};
+const standardStride = [1.86, 3.45, .40];
+
+export function cycleLength(f) {
+  const [length, frequency] = strides[f.id] || standardStride;
+  const speed = Math.abs(f.vx) / f.size;
+  const pressure = clamp(Math.abs(f.vx) / f.c.run, 0, 1);
+  return Math.max(f.rig.legR.position.y * length * (.78 + .22 * pressure), speed / frequency);
 }
 
-function solveLeg(leg,knee,foot,forward,down,pitch,yaw,blend){
-  const thigh=-knee.position.y,shin=-foot.position.y;
-  const cos=clamp((down*down+forward*forward-thigh*thigh-shin*shin)/(2*thigh*shin),-1,.9999);
-  const bend=Math.acos(cos);
-  const swing=-Math.atan2(forward,down)-Math.atan2(shin*Math.sin(bend),thigh+shin*cos);
-  leg.rotation.order='YXZ';
-  leg.rotation.x=mix(leg.rotation.x,swing,blend);
-  leg.rotation.y=yaw*blend;
-  leg.rotation.z*=1-blend;
-  knee.rotation.x=mix(knee.rotation.x,bend,blend);
-  foot.rotation.x=mix(0,pitch-swing-bend,blend);
+function step(q, duty, length, height, speed) {
+  const reach = length * duty * .5;
+  if (q < duty) {
+    const t = q / duty;
+    const toe = smooth(clamp((t - .74) / .26, 0, 1));
+    return [reach - length * q, 0, .40 * speed * toe];
+  }
+  const t = (q - duty) / (1 - duty);
+  // Start and finish the swing at support speed. The ankle has no velocity
+  // discontinuity at the transfer, even as the body accelerates.
+  const t2 = t * t, t3 = t2 * t, tangent = -length * (1 - duty);
+  const x = lerp(-reach, reach, smooth(t)) + tangent * (2 * t3 - 3 * t2 + t);
+  const tuck = t + .12 * Math.sin(Math.PI * t);
+  const lift = Math.sin(Math.PI * tuck) ** 2;
+  const pitch = (.40 * (1 - smooth(t)) - .52 * Math.sin(Math.PI * t)) * speed;
+  return [x, height * (.10 + .32 * speed) * lift, pitch];
 }
 
-function step(q,duty,reach,h,speed){
-  if(q<duty)return [reach*(1-2*q/duty),0,0];
-  const t=(q-duty)/(1-duty);
-  const lift=Math.sin(Math.PI*t)**2;
-  // Continue the support velocity across liftoff and touchdown. The tucked
-  // ankle clears the floor early and the forefoot unrolls ahead of the body.
-  const overstep=Math.min(reach*.52,reach*(1-duty)/(Math.PI*duty));
-  return [-reach+2*reach*smooth(t)-overstep*Math.sin(TAU*t),
-    h*(.15+.37*speed)*lift,(.54*Math.sin(TAU*t)+.16*lift)*speed];
+const ankleTarget = new Vector3(), kneeDirection = new Vector3(), axis = new Vector3(), bend = new Vector3();
+const sideAxis = new Vector3(), upAxis = new Vector3(), frontAxis = new Vector3();
+const basis = new Matrix4(), rotation = new Quaternion(), kneeWorld = new Quaternion(), footWorld = new Quaternion();
+const footEuler = new Euler(0, 0, 0, 'YXZ');
+
+function poseLeg(leg, knee, ankle, point, heading, pitch, blend) {
+  const thigh = -knee.position.y, shin = -ankle.position.y;
+  axis.copy(point).sub(leg.position);
+  const distance = clamp(axis.length(), Math.abs(thigh - shin) + .001, (thigh + shin) * .996);
+  axis.normalize();
+  // Knees bend along each thigh's forward plane. Solve a full three-dimensional
+  // support pose so facing turns and chest lean cannot move a planted foot.
+  bend.set(0, 0, 1).addScaledVector(axis, -axis.z).normalize();
+  const along = (distance * distance + thigh * thigh - shin * shin) / (2 * distance);
+  kneeDirection.copy(axis).multiplyScalar(along)
+    .addScaledVector(bend, Math.sqrt(Math.max(0, thigh * thigh - along * along))).normalize();
+  sideAxis.crossVectors(bend, axis).normalize();
+  upAxis.copy(kneeDirection).negate();
+  frontAxis.crossVectors(sideAxis, upAxis);
+  basis.makeBasis(sideAxis, upAxis, frontAxis);
+  rotation.setFromRotationMatrix(basis);
+  leg.quaternion.slerp(rotation, blend);
+  const angle = Math.acos(clamp((distance * distance - thigh * thigh - shin * shin) / (2 * thigh * shin), -1, 1));
+  knee.rotation.x = lerp(knee.rotation.x, angle, blend);
+  knee.updateWorldMatrix(true, false);
+  kneeWorld.setFromRotationMatrix(basis.extractRotation(knee.matrixWorld)).invert();
+  footEuler.set(pitch, heading, 0);
+  footWorld.setFromEuler(footEuler).premultiply(kneeWorld);
+  ankle.quaternion.slerp(footWorld, blend);
 }
 
-const planted=new Set(['idle','run','attack','landing','jumpsquat','shield','crouch','grab','hitstun']);
-export function bodyMotion(f,p,phase,sy,sxz,dt,time){
-  const r=f.rig,st=f.state,h=r.legR.position.y;
-  const speed=clamp(Math.abs(f.vx)/f.c.run,0,1);
-  const running=st==='run'&&!f.victory;
-  const wave=Math.cos(phase), heavy=clamp(f.c.weight,.65,1.65);
-  if(r.rearLegs){
-    const stride=running?speed:0;
-    // Opposite fore and hind paws form a diagonal pair.
-    for(const [i,paw] of [r.legR,r.legL,...r.rearLegs].entries()){
-      const sign=i===0||i===3?1:-1;
-      paw.rotation.set(running?sign*wave*.63*stride:p.lRx*(sign===1?.75:-.5),0,0);
-      paw.position.y=h+Math.max(0,sign*Math.sin(phase))*.12*stride;
+export function bodyMotion(f, p, phase, dt, time) {
+  const r = f.rig, st = f.state, h = r.legR.position.y;
+  const speed = clamp(Math.abs(f.vx) / f.c.run, 0, 1);
+  const running = st === 'run' && !f.victory;
+  const wave = Math.cos(phase);
+  if (r.rearLegs) {
+    for (const [i, paw] of [r.legR, r.legL, ...r.rearLegs].entries()) {
+      const sign = i === 0 || i === 3 ? 1 : -1;
+      const swing = Math.max(0, sign * Math.sin(phase));
+      paw.rotation.set(running ? sign * wave * .39 * speed : p.lRx * (sign === 1 ? .5 : -.35), 0, 0);
+      paw.position.y = r.hips.position.y + (running ? swing * .095 * speed : 0);
     }
-    if(running){r.hips.rotation.x=.13+wave*.09;r.hips.rotation.z=.07*wave;}
-    return running?-.03*stride:null;
-  }
-  if(!r.ankleR){
-    if(running && (f.id==='hip-hop'||f.id==='skiff')){
-      const rocker=f.id==='skiff';
-      const load=f.anim.accel*f.facing;
-      r.hips.rotation.set((rocker?.19*wave:.018*wave)*speed-.11*load,0,(rocker?.02:.075)*load);
-      r.armR.rotation.x=-.62-load*.20;r.armL.rotation.x=-.62-load*.20;
-      return rocker?.056*(1-Math.cos(2*phase))*speed:0;
-    }
-    return null;
-  }
-  if(r.spine){
-    // Pelvis leads, chest winds in the other direction on a stride. A strike
-    // uses the windup and follow-through already authored for its active frame.
-    const twist=running?wave*speed*(.25+.06/heavy):p.hy*.63;
-    r.hips.rotation.y=running?-wave*.14*speed:p.hy*.40;
-    r.hips.rotation.x=p.hx*.42;
-    r.spine.rotation.set(p.hx*.68+(running?.10*f.anim.accel*f.facing:0),
-      twist, running?-.095*wave*speed:p.lean*.20);
-    if(running){
-      r.armL.rotation.x-=wave*.37*speed;r.armR.rotation.x+=wave*.37*speed;
-      r.head.rotation.x-=.05*Math.cos(2*phase)*speed;
-    }
-  }
-  const bracedSpecial = st === 'special' && f.id === 'gammoth';
-  const hasContact=f.grounded&&!f.victory&&(planted.has(st)||bracedSpecial)&&!f.buffs.hammer;
-  // Fixed-step gameplay supplies the stride. Render interpolation only affects
-  // presentation and never feeds back into velocity or active hitboxes.
-  const blend=f.anim.contactBlend=mix(f.anim.contactBlend,hasContact?1:0,1-Math.exp(-dt*38));
-  if(!hasContact){
-    for(const [leg,knee,foot] of [[r.legR,r.kneeR,r.ankleR],[r.legL,r.kneeL,r.ankleL]]){
-      leg.rotation.y=0;
-      foot.rotation.x=clamp(-.55*leg.rotation.x-.39*knee.rotation.x+
-        (st==='air'?clamp(f.vy/f.c.jump,-1,1)*.36:0),-.85,.67);
-    }
-    return null;
-  }
-  const cycle=cycleLength(f),reach=h*(.22+.17*speed);
-  const duty=Math.min(.49,2*reach/cycle);
-  const q=((phase/TAU)%1+1)%1;
-  const brace=clamp(p.crouch,0,1);
-  const drop=running?h*(.19+.055*Math.cos(phase*2)*speed+.08*Math.abs(f.anim.accel))
-    :h*(.11+.39*brace+(st==='attack'?.09:0)+(st==='idle'?.025*Math.sin(time*3+f.slot):0));
-
-  const ground=-drop*sy,ankle=h+r.kneeR.position.y+r.ankleR.position.y;
-  // Follow the visible turn through front view. Gameplay facing can switch on
-  // its input frame without either foot snapping through a half-turn.
-  const headingAngle = f.game.showcase ? BASE_YAW : Math.PI/2;
-  const gaitYaw=clamp(f.anim.yaw/BASE_YAW,-1,1)*headingAngle;
-  const heading=Math.sin(gaitYaw),travel=Math.sign(f.vx)||f.facing;
-  for(const [index,leg,knee,foot] of [[0,r.legR,r.kneeR,r.ankleR],[1,r.legL,r.kneeL,r.ankleL]]){
-    const side=index===0?1:-1;
-    // Keep the supporting feet readable from the game's three-quarter camera.
-    // The near foot opens outwards instead of projecting over the far ankle.
-    const stagger=side * -heading*(.32+.12*brace);
-    let ahead=h*stagger-(p.shift/sxz),lift=0,pitch=0;
     if (running) {
-      const move = clamp(speed / 0.27, 0, 1);
-      [ahead,lift,pitch]=step((q+index*.5)%1,duty,reach,h,speed);
-      ahead=mix(h*stagger,ahead*travel*heading,smooth(move))-p.shift/sxz;
-      lift*=move;pitch*=move;
+      r.hips.rotation.x = .09 + wave * .065;
+      r.hips.rotation.z = .045 * wave;
     }
-    if(st==='attack' && index===1){
-      const hit=f.move.hb[0],t=f.stateT,lead=Math.max(1,hit.f0-3);
-      const drive=smooth(clamp((t-lead)/Math.max(1,hit.f0-lead),0,1))
-        *(1-smooth(clamp((t-hit.f1)/Math.max(1,f.move.t-hit.f1),0,1)));
-      lift=h*.095*drive;pitch=.34*drive;
-    }
-    // Keep authored kicks free while the opposite leg carries the strike.
-    const kick=st==='attack' && (f.moveKey==='dtilt'||f.activeLimb==='foot') && index===0;
-    solveLeg(leg,knee,foot,ahead,h-drop-ankle-lift,pitch,
-      gaitYaw-r.face.rotation.y,kick?0:blend);
+    return running ? .018 * speed * Math.cos(phase * 2) : null;
   }
-  return ground*blend;
+  if (!r.ankleR || !r.spine) {
+    if (running && (f.id === 'hip-hop' || f.id === 'skiff')) {
+      const rocker = f.id === 'skiff', load = f.anim.accel * f.facing;
+      r.hips.rotation.set((rocker ? .13 * wave : .014 * wave) * speed - .10 * load, 0, (rocker ? .02 : .065) * load);
+      r.armR.rotation.x = -.62 - load * .16;
+      r.armL.rotation.x = -.62 - load * .16;
+      return rocker ? .038 * (1 - Math.cos(2 * phase)) * speed : 0;
+    }
+    return null;
+  }
+  // The pelvis initiates the load transfer. The rib cage counter-rotates and
+  // tilts through it. Keeping these motions distinct also keeps the head level.
+  r.hips.rotation.y = running ? -wave * .105 * speed : p.hy * .37;
+  r.hips.rotation.x = p.hx * .28;
+  r.spine.rotation.set(p.hx * .49 + (running ? .14 * speed + .075 * f.anim.accel * f.facing : 0),
+    running ? wave * speed * .23 : p.hy * .52,
+    running ? -.071 * wave * speed : p.lean * .15);
+  if (running) r.head.rotation.x -= .07 * speed + .033 * Math.cos(2 * phase) * speed;
+
+  const stationarySpecial = st !== 'special' || f.id !== 'bolt' && Math.abs(f.vx) < f.c.run * .28;
+  const hasContact = f.grounded && !f.victory && planted.has(st) && stationarySpecial && !f.buffs.hammer;
+  f.anim.contactBlend = hasContact ? lerp(f.anim.contactBlend, 1, 1 - Math.exp(-dt * 55)) : 0;
+  for (const [leg, knee, foot] of [[r.legR, r.kneeR, r.ankleR], [r.legL, r.kneeL, r.ankleL]]) {
+    leg.rotation.y = 0;
+    foot.rotation.set(clamp(-.48 * leg.rotation.x - .38 * knee.rotation.x +
+      (st === 'air' ? clamp(f.vy / f.c.jump, -1, 1) * .27 : 0), -.70, .57), 0, 0);
+  }
+  if (!hasContact) return null;
+  const brace = clamp(p.crouch, 0, 1);
+  if (!running) return -h * (.045 + .26 * brace + (st === 'attack' ? .045 : 0) + (st === 'idle' ? .012 * Math.sin(time * 3 + f.slot) : 0));
+
+  const q = ((phase / TAU) % .5 + .5) % .5;
+  const flight = Math.max(0, (q - gaitDuty(f, speed)) * 2);
+  const rise = Math.sin(Math.PI * q * 2) ** 2;
+  return h * (-.105 - .045 * Math.abs(f.anim.accel) + (.045 + flight * .20) * speed * rise);
+}
+
+function gaitDuty(f, speed) {
+  const [, , sprint] = strides[f.id] || standardStride;
+  return lerp(.62, sprint, smooth(speed));
+}
+
+export function plantFeet(f, p, phase) {
+  const r = f.rig, blend = f.anim.contactBlend;
+  if (!blend || !r.ankleR || !r.spine) return;
+  const running = f.state === 'run', h = r.legR.position.y;
+  const speed = clamp(Math.abs(f.vx) / f.c.run, 0, 1);
+  const turn = clamp(f.anim.yaw / BASE_YAW, -1, 1);
+  const yaw = turn * (f.game.showcase ? BASE_YAW : 1.36);
+  const stride = cycleLength(f), q = ((phase / TAU) % 1 + 1) % 1;
+  const duty = Math.min(gaitDuty(f, speed), 1.05 * h / stride);
+  const travel = Math.sign(f.vx) || f.facing;
+  const glide = smooth(clamp(speed / .29, 0, 1));
+  const ankleHeight = -r.sole.position.y;
+  const retreat = f.state === 'attack' && (f.moveKey === 'dtilt' || f.activeLimb === 'foot');
+  const worldScale = r.root.scale.x;
+  const displayYaw = f.game.showcase ? r.root.rotation.y : 0;
+  const viewX = Math.cos(displayYaw), viewZ = Math.sin(displayYaw);
+
+  for (const [i, leg, knee, ankle] of [[0, r.legR, r.kneeR, r.ankleR], [1, r.legL, r.kneeL, r.ankleL]]) {
+    if (i === 0 && retreat) continue;
+    const side = i === 0 ? -1 : 1;
+    const spread = Math.abs(leg.position.x) + h * (running ? .036 : .085 + p.crouch * .065);
+    let x = side * Math.abs(turn) * h * .24, lift = 0, pitch = 0;
+    if (running) {
+      const [forward, elevation, roll] = step((q + i * .5) % 1, duty, stride, h, speed);
+      x = lerp(x, forward * travel, glide);
+      lift = elevation * glide;
+      pitch = roll * glide;
+    }
+    const heel = Math.abs(Math.sin(pitch)) * h * (pitch > 0 ? .16 : .084);
+    const localX = x + side * Math.cos(yaw) * spread;
+    const localZ = -side * Math.sin(yaw) * spread + x * .085 * turn;
+    ankleTarget.set(f.renderX + worldScale * (localX * viewX + localZ * viewZ),
+      f.renderY + worldScale * (ankleHeight + lift + heel),
+      worldScale * (localZ * viewX - localX * viewZ));
+    r.face.worldToLocal(ankleTarget);
+    poseLeg(leg, knee, ankle, ankleTarget, yaw + displayYaw, pitch, blend);
+  }
 }

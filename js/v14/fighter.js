@@ -9,12 +9,12 @@ import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../
 import { fitBody, hasFullBody } from './body-models.js';
 import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
-import { signatureGuard, signatureStrike, carryStride } from './hero-motion.js';
+import { signatureGuard, signatureStrike, carryStride, carriedWeapon, compactGuard } from './hero-motion.js';
 import { attackLimb, choreograph, shoulders, gammothGuard, gammothSpecial, reactToStrike } from './performance.js';
 import { closeHands } from './body-sculpt.js';
 import { aimStrike, meetClap, strikePath } from './strike-contact.js';
 import { dressDynamics } from './regalia.js';
-import { bodyMotion, cycleLength } from './body-motion.js';
+import { bodyMotion, cycleLength, plantFeet } from './body-motion.js';
 import { wardrobeFor } from './costumes.js';
 import { costumeTexture } from './scenery.js';
 import { shadeCostume } from '../v13/shading.js';
@@ -435,6 +435,7 @@ export class Fighter {
     this.jabBeat=key==='jab' && this.jabRest>0 ? (this.jabBeat+1)%3 : 0;
     this.jabRest=key==='jab' ? 12 : 0;
     this.strikeContact = null;
+    this.attackEntry = { ...this.pose };
     this.moveKey = key; this.move = this.moves[key]; this.hitIds.clear(); this.setState('attack');
   }
   updateAttack(inp) {
@@ -925,6 +926,10 @@ export class Fighter {
         const poses = SIGNATURE_STRIKES[this.id]?.[this.moveKey] || ANIMS[m.anim];
         const first = m.hb[0].f0, last = m.hb[m.hb.length - 1].f1;
         this.strikePose(P, poses, f, first, last, m.t);
+        if (this.attackEntry) {
+          const settle = smooth(clamp(f / Math.max(1, first * .48), 0, 1));
+          for (const key in P) P[key] = lerp(this.attackEntry[key], P[key], settle);
+        }
         if (m.anim === 'nair') {
           P.spinY = Math.PI * 2 * smooth(clamp((f - (first - 2)) / (last - first + 3), 0, 1));
         }
@@ -971,7 +976,11 @@ export class Fighter {
       case 'grab': P.aRx = -1.5; P.aLx = -1.5; P.hx = 0.3; P.aRz = 0.2; P.aLz = -0.2; break;
       case 'grabbed': P.aRx = -2.6 + Math.sin(time * 20) * 0.3; P.aLx = -2.4; P.hx = -0.3; P.hd = -0.3; break;
     }
-    choreograph(this,P,f,time);
+    choreograph(this, P, f, time);
+    if (!this.victory && !this.buffs.hammer) {
+      compactGuard(this, P);
+      carriedWeapon(this, P);
+    }
     // The knees take the impact first. The chest settles over the following
     // frames even when the player has already regained movement control.
     if(this.grounded && !this.victory && ['landing','idle','run'].includes(st)){
@@ -981,7 +990,7 @@ export class Fighter {
     }
     A.impact*=Math.exp(-dt*13);
     const k = 1 - Math.exp(-dt * rate);
-    const onContact = st === 'attack' && f >= this.move.hb[0].f0 - 1
+    const onContact = st === 'attack'
       || st === 'special' && (this.specData.cueFrame >= f - 1 && this.specData.cueFrame <= f
         || this.id === 'gammoth' && this.spec === 'n' && Math.abs(f - GAMMOTH_CLAP.frame) < 1.01)
       || st === 'hitstun' && f < 2 || st === 'shield' && this.shieldStun > 0;
@@ -1033,8 +1042,9 @@ export class Fighter {
     }
     // squash
     A.squash = lerp(A.squash, 1, 1 - Math.exp(-dt * 12));
-    const crouch = p.crouch * 0.16;
-    const squash = A.squash * (1 + p.stretch);
+    const fitted = Boolean(r.body && r.spine);
+    const crouch = p.crouch * (fitted ? 0.03 : 0.16);
+    const squash = fitted ? 1 + (A.squash - 1 + p.stretch) * .23 : A.squash * (1 + p.stretch);
     const sy = squash * (1 - crouch), sxz = 1 / Math.sqrt(squash);
     r.inner.scale.set(sxz, sy, sxz);
     // flips & spins
@@ -1059,17 +1069,19 @@ export class Fighter {
     // position
     const recoil = st === 'hitstun' ? Math.max(0, 1 - f / 5) : 0;
     this.samplePosition(alpha);
-    const ground=bodyMotion(this,p,lerp(this.prior.stride,this.stridePhase,alpha),sy,sxz,dt,time);
-    shoulders(this,p,f,lerp(this.prior.stride,this.stridePhase,alpha));
+    const stride = lerp(this.prior.stride, this.stridePhase, alpha);
+    const ground = bodyMotion(this, p, stride, dt, time);
+    shoulders(this, p, f, stride);
     if(ground!==null) bob=ground*this.size;
     else if (this.grounded && !this.victory && ['run', 'idle', 'landing', 'jumpsquat', 'crouch', 'shield'].includes(st)) {
       bob += soleOffset(r, p) * this.size * sy;
     }
     r.root.position.set(this.renderX + this.hurtX * recoil * 0.075 + p.shift * this.size * this.facing, this.renderY + bob + p.lift * this.size, 0);
     const fz = A.fuse || 0; r.root.scale.setScalar(this.size * (1 + fz * 0.25 + (fz > 0 ? Math.sin(time * 40) * 0.03 * fz : 0)));
+    if (ground !== null) plantFeet(this, p, stride);
     if (st === 'attack') aimStrike(this, f);
     if (st === 'special' && this.id === 'gammoth' && this.spec === 'n') meetClap(this, f, GAMMOTH_CLAP);
-    closeHands(this, dt, onContact);
+    closeHands(this, dt, f, onContact);
     r.updateBodySkin?.();
     // tint / flash
     const mats = r.mats;

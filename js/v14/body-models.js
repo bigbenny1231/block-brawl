@@ -4,9 +4,11 @@ import * as THREE from '../../lib/three.module.min.js';
 import { PALETTES } from '../characters.js';
 import { paletteMap } from './hero-sculpt.js';
 import { preserveBodyVolume } from './body-skinning.js';
+import { fitProportions } from './body-proportions.js';
 import { sculptFists, shapeGammoth } from './body-sculpt.js';
 
 const forms = new Map();
+const fittedForms = new Map();
 const wrappedPaint = new Set(['bolt', 'pipper', 'webline', 'venomaw']);
 const mounted = new Set(['fizz', 'skiff', 'hip-hop']);
 let paint, finish;
@@ -75,13 +77,51 @@ export function installBodies(buffer, texture, finishTexture) {
     forms.set(id, geometry);
   }
   if (offset !== buffer.byteLength) throw Error('Invalid fighter body length');
+  fittedForms.clear();
   paint = texture;
   finish = finishTexture;
+  finish.anisotropy = 4;
+}
+
+// Soles and toe boxes follow the foot. The upper blends into the shin so
+// a deep bend cannot fold the toe under itself.
+function stabilizeShoes(geometry, rig) {
+  const { position, skinIndex, skinWeight } = geometry.attributes;
+  const ankle = -rig.sole.position.y;
+  const smooth = THREE.MathUtils.smoothstep;
+  for (let i = 0; i < position.count; i++) {
+    const bone = skinIndex.getX(i);
+    if (bone < 9) continue;
+    const y = position.getY(i), z = position.getZ(i);
+    const hard = 1 - smooth(y, ankle * .61, ankle * (z > ankle * .37 ? 1.22 : 1.03));
+    if (hard <= 0) continue;
+    const foot = bone < 12 ? 11 : 14, shin = foot - 1;
+    let weight = 0;
+    for (let j = 0; j < 4; j++) {
+      if (skinIndex.getComponent(i, j) === foot) weight += skinWeight.getComponent(i, j);
+    }
+    weight = THREE.MathUtils.lerp(weight, 1, hard);
+    skinIndex.setXYZW(i, foot, shin, 0, 0);
+    skinWeight.setXYZW(i, weight, 1 - weight, 0, 0);
+  }
 }
 
 export function fitBody(rig, character, cosmetics) {
-  const geometry = forms.get(character.id);
-  if (!geometry) return;
+  const source = forms.get(character.id);
+  if (!source) return;
+  const volume = hasFullBody(character.id) && rig.spine;
+  let geometry = source;
+  if (volume) {
+    const reshape = fitProportions(rig, character.id);
+    geometry = fittedForms.get(character.id);
+    if (!geometry) {
+      geometry = source.clone();
+      reshape(geometry);
+      stabilizeShoes(geometry, rig);
+      sculptFists(geometry, character.id, rig);
+      fittedForms.set(character.id, geometry);
+    }
+  }
   const material = new THREE.MeshStandardMaterial({map: paint, roughness: .74, metalness: .04});
   material.color = rig.mats.matte.color;
   material.emissive = rig.mats.matte.emissive;
@@ -97,10 +137,10 @@ export function fitBody(rig, character, cosmetics) {
     shader.uniforms.bodyHit = rig.contact.strength;
     shader.uniforms.bodyCenter = rig.contact.center;
     shader.uniforms.bodyRadius = rig.contact.radius;
-    shader.vertexShader = 'attribute vec3 bodyRear; varying vec3 rear; varying vec2 bodyWorld;\n' +
+    shader.vertexShader = 'attribute vec3 bodyRear; varying vec3 rear; varying vec2 bodyWorld; varying float flank;\n' +
       shader.vertexShader.replace('#include <project_vertex>',
-        '#include <project_vertex>\nrear=bodyRear; bodyWorld=(modelMatrix*vec4(transformed,1.)).xy;');
-    shader.fragmentShader = 'varying vec3 rear; varying vec2 bodyWorld; uniform sampler2D bodyFinish; uniform vec3 bodyRim; uniform float bodyHit,bodyRadius; uniform vec2 bodyCenter;\n' + shader.fragmentShader;
+        '#include <project_vertex>\nrear=bodyRear; flank=abs(normal.z); bodyWorld=(modelMatrix*vec4(transformed,1.)).xy;');
+    shader.fragmentShader = 'varying vec3 rear; varying vec2 bodyWorld; varying float flank; uniform sampler2D bodyFinish; uniform vec3 bodyRim; uniform float bodyHit,bodyRadius; uniform vec2 bodyCenter;\n' + shader.fragmentShader;
     if (wrapped) {
       shader.vertexShader = 'attribute vec3 wrapColor; varying vec3 garmentColor;\n' +
         shader.vertexShader.replace('rear=bodyRear;', 'garmentColor=wrapColor;rear=bodyRear;');
@@ -116,19 +156,31 @@ export function fitBody(rig, character, cosmetics) {
       shader.fragmentShader = 'uniform highp sampler3D bodyPalette;\n' + shader.fragmentShader;
     }
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-      vec3 pigment = mix(texture2D(map,rear.xy).rgb, texture2D(map,vMapUv).rgb, smoothstep(.12,.88,rear.z));
-      ${wrapped ? 'pigment=mix(pigment,sRGBTransferEOTF(vec4(garmentColor,1.)).rgb,.84);' : ''}
+      float faceWeight = smoothstep(.17,.83,rear.z);
+      float paintDetail = smoothstep(.24,.72,flank);
+      float mipBias = ${chassis ? '0.0' : '1.55 * (1. - paintDetail)'};
+      vec3 pigment = mix(texture2D(map,rear.xy,mipBias).rgb, texture2D(map,vMapUv,mipBias).rgb, faceWeight);
+      ${wrapped ? 'pigment=mix(pigment,sRGBTransferEOTF(vec4(garmentColor,1.)).rgb,mix(.93,.62,paintDetail));' : ''}
       ${chassis ? 'pigment=mix(pigment,texture2D(map,sidePaint.xy).rgb,sidePaint.z);' : ''}
       ${dye ? `float amount=smoothstep(.012,.12,max(max(pigment.r,pigment.g),pigment.b)-min(min(pigment.r,pigment.g),pigment.b));
         ${protectSkin ? 'if(pigment.r>1.12*pigment.g && pigment.g>1.04*pigment.b)amount=0.;' : ''}
         pigment=mix(pigment,texture(bodyPalette,(clamp(pigment,0.,1.)*15.+.5)/16.).rgb,amount);` : ''}
       diffuseColor.rgb*=pigment;
-      vec2 surface = mix(texture2D(bodyFinish,rear.xy).gb, texture2D(bodyFinish,vMapUv).gb, smoothstep(.12,.88,rear.z));
-      ${chassis ? 'surface=mix(surface,texture2D(bodyFinish,sidePaint.xy).gb,sidePaint.z);' : ''}`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=surface.x;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=surface.y;')
+      vec3 surface = mix(texture2D(bodyFinish,rear.xy).rgb, texture2D(bodyFinish,vMapUv).rgb, faceWeight);
+      ${chassis ? 'surface=mix(surface,texture2D(bodyFinish,sidePaint.xy).rgb,sidePaint.z);' : ''}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=max(.38,surface.y);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=surface.z;')
+      .replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+        vec3 du = cross(dy, normal), dv = cross(normal, dx);
+        float det = dot(dx, du);
+        float relief = surface.x * mix(.0007,.0038,paintDetail);
+        vec3 groove = sign(det) * (dFdx(relief) * du + dFdy(relief) * dv);
+        normal = normalize(normal * max(abs(det), 0.000001) - groove);
+      `)
       .replace('#include <opaque_fragment>', `
-      outgoingLight=mix(diffuseColor.rgb+totalEmissiveRadiance,outgoingLight,.64);
+      outgoingLight=mix(diffuseColor.rgb+totalEmissiveRadiance,outgoingLight,.78);
       float edge = 1.0 - max(0.0, dot(normalize(normal), normalize(vViewPosition)));
       outgoingLight += bodyRim * edge * edge * edge * (0.045 + 0.13 * smoothstep(-0.35,0.72,normal.y));
       float strike=1.-smoothstep(0.,max(.001,bodyRadius),distance(bodyWorld,bodyCenter));
@@ -137,8 +189,6 @@ export function fitBody(rig, character, cosmetics) {
   };
   const bones = [rig.face, rig.hips, rig.spine, rig.armR, rig.elbowR, rig.wristR, rig.armL, rig.elbowL,
     rig.wristL, rig.legR, rig.kneeR, rig.ankleR, rig.legL, rig.kneeL, rig.ankleL];
-  const volume = !mounted.has(character.id) && rig.spine;
-  if (volume) sculptFists(geometry, character.id, rig);
   const mesh = new THREE.SkinnedMesh(geometry, material);
   if (mesh.morphTargetInfluences) mesh.morphTargetInfluences.fill(0.68);
   mesh.name = 'body-' + character.id;

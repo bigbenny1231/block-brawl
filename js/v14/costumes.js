@@ -472,7 +472,22 @@ const designs = {
     oval(torso,0,.495,.163,.036,.073,.026,ink);
     for(const arm of [armL,armR]) {arm.box(.175,.082,.172,0,-.49,0,'#203149');oval(arm,0,-.49,.089,.047,.031,.028,'#a6d7de',metal);}
   },
-  fizz({head,torso}) {
+  fizz({head,torso,legL,legR,rearFeet}) {
+    for (const [i, foot] of [legR, legL, ...rearFeet].entries()) {
+      for (const batch of [foot.m, foot.k, foot.g]) {
+        for (const old of batch) old.dispose();
+        batch.length = 0;
+      }
+      const lean = i % 2 ? .17 : -.17;
+      sweep(foot, [[0,-.025,0,.060],[0,-.13,0,.104],[0,-.24,.025,.11],[0,-.315,.058,.088]],
+        '#427649',{tile:scales,rz:lean});
+      oval(foot,0,-.328,.060,.123,.091,.134,'#547f49',{tile:stone});
+      for (const toe of [-1,1]) {
+        oval(foot,toe*.064,-.367,.140,.049,.050,.079,'#789749',{rz:toe*.18,tile:stone});
+        sweep(foot,[[toe*.077,-.13,-.051,.017],[toe*.09,-.21,.038,.023],[toe*.063,-.26,.14,.004]],
+          '#95b454',{tile:scales});
+      }
+    }
     for(let i=0;i<6;i++) {
       const a=i*2.4,x=Math.cos(a)*.185,z=Math.sin(a)*.17;
       sweep(head,[[x*.65,.51,z*.65,.075],[x,.61,z,.081],[x*1.51,.71+(i%3)*.055,z*1.4,.045],[x*1.8,.70+(i%3)*.09,z*1.7,.001]],['#468d4c','#b8da62','#45957c'][i%3],{tile:scales});
