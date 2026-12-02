@@ -1,4 +1,5 @@
 import * as THREE from '../../lib/three.module.min.js';
+import { installBodies } from './body-models.js';
 import { installHeadArt } from './head-models.js';
 import { mulberry } from '../stages.js';
 
@@ -21,12 +22,24 @@ export async function loadArt() {
   const loader = new THREE.TextureLoader();
   const names = Object.keys(themes).flatMap(id => [id + '-wall', id + '-deck', id + '-vista']);
   names.push('costume-materials', 'stadium-vista', 'timber-wall', 'timber-deck');
-  await Promise.all([loadHeads(loader), ...names.map(async name => {
+  await Promise.all([loadBodies(loader),loadHeads(loader), ...names.map(async name => {
     const texture = await loader.loadAsync(artURL(name));
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     art.set(name, texture);
   })]);
+}
+
+async function loadBodies(loader) {
+  const [paint,finish,response] = await Promise.all([
+    loader.loadAsync(artURL('body-paint')),
+    loader.loadAsync(artURL('body-finish')),
+    fetch(new URL('../../art/v14/body-forms.bin',import.meta.url))
+  ]);
+  if (!response.ok) throw Error('Could not load fighter bodies');
+  paint.colorSpace = THREE.SRGBColorSpace;
+  paint.anisotropy = 4;
+  installBodies(await response.arrayBuffer(), paint, finish);
 }
 
 async function loadHeads(loader) {

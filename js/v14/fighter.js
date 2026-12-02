@@ -6,6 +6,7 @@ import { applyStrikeBody, motionFor, strikeShape } from '../v12/combat-motion.js
 
 import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../v13/articulation.js';
 
+import { fitBody, hasFullBody } from './body-models.js';
 import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
 import { signatureGuard, signatureStrike, carryStride } from './hero-motion.js';
@@ -104,8 +105,9 @@ export class Fighter {
     shadeCostume(this.rig, charId);
     lightCostume(this.rig, this.c.fx[1]);
     colorPaintedKit(this.rig, cos.skin);
-    if (!game.portrait) articulate(this.rig,true);
+    if (!game.portrait || hasFullBody(charId)) articulate(this.rig,true,hasFullBody(charId));
     inkCostume(this.rig);
+    fitBody(this.rig,this.c,cos);
     this.color = PCOLORS[slot];
     this.stocks = 3; this.kos = 0; this.falls = 0; this.dealt = 0;
     this.pose = { ...N0 };
