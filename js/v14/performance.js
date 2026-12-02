@@ -165,3 +165,87 @@ export function shoulders(f,p,frame,phase){
   r.armR.position.y+=span*rise;r.armL.position.y+=span*rise*.85;
   r.armL.rotation.y-=turn;
 }
+
+export function gammothGuard(pose, breath) {
+  pose.aRx = -0.39;
+  pose.aLx = -0.30;
+  pose.aRz = -0.055;
+  pose.aLz = 0.015;
+  pose.eR = -1.02 + breath * 0.05;
+  pose.eL = -1.30 - breath * 0.08;
+  pose.hy = -0.19;
+  pose.crouch = 0.18 + breath * 0.045;
+}
+
+export function gammothSpecial(p, f, frame, clapFrame) {
+  if (f.spec === 'n') {
+    const load = ease(frame / 9), sweep = ease((frame - 9) / (clapFrame - 9));
+    const release = ease((frame - clapFrame) / 6), settle = ease((frame - 23) / 18);
+    const spread = load * (1 - sweep);
+    p.crouch = .33 * spread + .22 * sweep * (1 - settle);
+    p.hx = -.25 * spread + .41 * sweep * (1 - settle);
+    p.shift = .09 * sweep * (1 - settle);
+    p.hd = -.12 * spread + .14 * sweep * (1 - settle);
+    p.aRx = -.42 - .55 * spread - .67 * sweep + .95 * settle;
+    p.aLx = -.50 - .61 * spread - .54 * sweep + .92 * settle;
+    p.aRz = -.97 * spread + .12 * sweep - .35 * release + .22 * settle;
+    p.aLz = .98 * spread - .12 * sweep + .35 * release - .24 * settle;
+    p.eR = -.78 - .43 * spread + .39 * sweep;
+    p.eL = -.95 - .28 * spread + .49 * sweep;
+    p.wrist = .11 * spread - .21 * sweep + .22 * release;
+    return;
+  }
+  const up = f.spec === 'up';
+  const phase = f.specData.phase;
+  const falling = phase === 'fall' || phase === 'plunge';
+  const load = ease(frame / 6), launch = ease((frame - 6) / 6);
+  if (falling) {
+    const drive = ease(-f.vy / f.c.fall);
+    p.aRx = -2.72 + 2.27 * drive;
+    p.aLx = -2.58 + 2.12 * drive;
+    p.eR = -.78 + .58 * drive; p.eL = -.87 + .61 * drive;
+    p.aRz = -0.15 - .18 * drive; p.aLz = 0.12 + .18 * drive;
+    p.hx = .22 + .46 * drive; p.hd = .18 * drive;
+    p.lRx = -.69 + .79 * drive; p.lLx = -.89 + 1.14 * drive;
+    p.kR = .80 - .58 * drive; p.kL = 1.04 - .72 * drive;
+    return;
+  }
+  const braced = f.grounded ? load : 0;
+  p.crouch = braced * .72;
+  p.hx = braced * .53 - launch * .28;
+  p.aRx = .73 * braced - 2.71 * launch;
+  p.aLx = .56 * braced - 2.96 * launch;
+  p.eL = -.68 - .42 * braced; p.eR = -.71 - .39 * braced;
+  p.lRx = .54 * launch; p.lLx = -.69 * launch;
+  p.kL = .28 + .52 * launch; p.kR = .31 * launch;
+  p.hd = -.15 * (braced + launch);
+  p.stretch = (!up && phase === 'hover' ? -.04 : .075) * launch;
+}
+
+export function reactToStrike(p, fighter, frame) {
+  const power = fighter.hurtPower, facing = fighter.hurtX * fighter.facing;
+  const height = clamp((fighter.contactY ?? fighter.h * .5) / fighter.h);
+  const upper = ease((height - .39) / .43), lower = 1 - ease((height - .12) / .45);
+  const shock = 1 - ease(frame / (5 + power * 3));
+  const hang = (1 - shock) * (1 - ease((frame - 2) / Math.max(6, fighter.hitstun - 2)));
+  const curl = fighter.launched ? hang * (.61 + .35 * power) : hang * .24;
+  const recoil = shock * (.22 + .78 * power);
+  p.hx = facing * recoil * (.29 + .45 * upper - .39 * lower) - fighter.hurtY * .26 * shock;
+  p.hy = facing * (recoil * (.29 + upper * .29) - curl * .26);
+  p.hd = -p.hx * .61 + .45 * upper * recoil;
+  p.aRx = -.53 - 1.05 * recoil - .73 * curl;
+  p.aLx = -.57 + .94 * recoil - .71 * curl;
+  if (facing > 0) [p.aRx, p.aLx] = [p.aLx, p.aRx];
+  p.aRz = -.27 - .62 * recoil + .28 * curl;
+  p.aLz = .23 + .66 * recoil - .22 * curl;
+  p.eR = -.34 - .69 * curl - .43 * upper * shock;
+  p.eL = -.50 - .54 * curl;
+  p.lRx = .21 + recoil * (.28 + lower * .62) - .37 * curl;
+  p.lLx = -.21 - recoil * .24 - .79 * curl;
+  p.kR = .26 + .72 * curl + .54 * lower * recoil;
+  p.kL = .14 + 1.16 * curl + .37 * recoil;
+  p.crouch = fighter.grounded ? .44 * recoil : .22 * curl;
+  p.shift = facing * power * .15 * shock;
+  p.lean = -facing * (.19 * recoil + curl * .17);
+  p.stretch = recoil * (fighter.grounded ? -.13 : .09);
+}

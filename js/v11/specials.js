@@ -3,6 +3,8 @@ import { registerRosterMoves } from './roster-moves.js';
 import { registerShellMoves } from './shell-kings.js';
 
 const approach = (v, t, s) => (v < t ? Math.min(t, v + s) : Math.max(t, v - s));
+export const GAMMOTH_CLAP = { frame: 14, reach: 1.03, height: 0.66 };
+
 export const SPECIALS = {
   fizz(ft, inp, f, up, S, X) {
     const g = ft.game;
@@ -217,18 +219,19 @@ Object.assign(SPECIALS, {
     const g = ft.game, spec = ft.spec;
     if (spec === 'n') {
       // THUNDER CLAP: armored wind-up, then a clap that blasts a shockwave forward
-      if (f <= 14) ft.armor = true;
+      const clap = GAMMOTH_CLAP;
+      if (f <= clap.frame) ft.armor = true;
       if (!ft.grounded) { X.drift(0.4); if (ft.vy < 0) ft.vy *= 0.85; }
       if (f === 4) g.sfx('roar');
-      if (f === 14) {
+      if (f === clap.frame) {
         g.sfx('clap'); g.shake(0.6);
-        const cx = ft.x + ft.facing * (ft.w * 0.5 + 0.8), cy = ft.y + ft.h * 0.62;
-        g.fx.flash(cx, cy, 0.5, 3.5, 0.2, '#ffffff'); g.fx.ring(cx, cy, 0.3, 3.2, 0.3, '#d8ff8a');
+        const cx = ft.x + ft.facing * ft.size * clap.reach, cy = ft.y + ft.h * clap.height;
+        g.fx.flash(cx, cy, 0.58, 1.85, 0.14, '#ffffff'); g.fx.ring(cx, cy, 0.3, 3.2, 0.3, '#d8ff8a');
         for (let i = 0; i < 3; i++) g.fx.ring(cx + ft.facing * (1 + i * 1.1), cy, 0.2, 1.2 + i * 0.6, 0.35 + i * 0.05, '#9aff5a');
         g.fx.burst(cx, cy, 0.3, '#eaffc0', 26, 11, 0.5, 0.35);
       }
-      if (f >= 14 && f <= 17) X.H({ r: 1.3 * ft.size, dmg: 15, kb: 9.5, g: 1.5, a: 35 }, ft.x + ft.facing * (ft.w * 0.5 + 0.8), ft.y + ft.h * 0.6, ft.facing);
-      if (f >= 15 && f <= 20) X.H({ r: 1.5, dmg: 4, kb: 9, g: 0.35, a: 22, weak: 1 }, ft.x + ft.facing * (ft.w * 0.5 + 3.0), ft.y + ft.h * 0.5, ft.facing);
+      if (f >= clap.frame && f <= clap.frame + 3) X.H({ r: 1.3 * ft.size, dmg: 15, kb: 9.5, g: 1.5, a: 35 }, ft.x + ft.facing * (ft.w * 0.5 + 0.8), ft.y + ft.h * 0.6, ft.facing);
+      if (f > clap.frame && f <= clap.frame + 6) X.H({ r: 1.5, dmg: 4, kb: 9, g: 0.35, a: 22, weak: 1 }, ft.x + ft.facing * (ft.w * 0.5 + 3.0), ft.y + ft.h * 0.5, ft.facing);
       if (f >= 42) ft.setState(ft.grounded ? 'idle' : 'air');
     } else if (spec === 'down') {
       // GAMMA POUND: hop and slam the ground; shockwave on landing (SPECIAL_LAND)

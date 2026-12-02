@@ -147,8 +147,8 @@ function buildShowScene() {
   key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 6; key.shadow.camera.bottom = -2; key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
   const rimA = new THREE.DirectionalLight('#ff6a20', 3.0); rimA.position.set(-5, 4, -5);
   const rimB = new THREE.DirectionalLight('#6a8aff', 1.6); rimB.position.set(5, 3, -4);
-  show.add(key, rimA, rimB, new THREE.HemisphereLight('#8a7aff', '#2a1020', 0.35));
-  const fill = new THREE.DirectionalLight('#fff4ea', 0); fill.position.set(-2, 3, 8); show.add(fill); showStuff.fill = fill;
+  show.add(key, rimA, rimB, new THREE.HemisphereLight('#d5e2fb', '#403742', 0.65));
+  const fill = new THREE.DirectionalLight('#e4efff', 0); fill.position.set(-2, 3, 8); show.add(fill); showStuff.fill = fill;
   showStuff.rimA = rimA;
   showFx = new FX(show);
   show.fog = new THREE.Fog('#0a0612', 12, 40);
@@ -156,15 +156,18 @@ function buildShowScene() {
 let showPuppet = null, showMode = 'select';
 function setShowPuppet(charId, victory, cos = {}) {
   if (showPuppet) { show.remove(showPuppet.rig.root); disposeRig(showPuppet.rig); }
-  const stub = { hitstopT: 0, fighters: [], sfx() {} };
+  const stub = { showcase: true, hitstopT: 0, fighters: [], sfx() {},
+    reducedMotion: PD().settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches };
   const p = new Fighter(stub, 0, charId, false, 'normal', cos);
   p.state = 'idle'; p.grounded = true; p.x = 0; p.y = 0.46; p.invuln = 0; p.victory = !!victory; p.facing = 1;
-  p.anim.squash = 0.6;
+  p.anim.contactBlend = 1;
+  p.captureRenderState();
+  p.animate(DT, 0);
   p.rig.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   show.add(p.rig.root);
   showPuppet = p;
   const col = new THREE.Color(CHARS[charId].color);
-  showStuff.rimA.color.copy(col);
+  showStuff.rimA.color.copy(col).lerp(new THREE.Color('#fff3d6'), 0.64);
   showStuff.ring.material.color.copy(col).multiplyScalar(1.7);
   showFx.burst(0, 1.2, 0, CHARS[charId].color, 40, 6, 0.8, 0.25, { drag: 2 });
   showFx.ring(0, 0.5, 0, 4, 0.5, CHARS[charId].color, true);
@@ -438,7 +441,8 @@ class Game {
       buildHud(this.fighters);
     }
   }
-  hitCheck(att, hb, x, y, dir) {
+  hitCheck(att, hb, x, y, dir, melee = false) {
+    const guided = melee && att.strikeGuide;
     let any = false;
     for (const t of this.fighters) {
       if (t === att || t.state === 'dead' || att.hitIds.has(t)) continue;
@@ -446,11 +450,25 @@ class Game {
       const cx = clamp(x, bx0, bx1), cy = clamp(y, by0, by1);
       if ((x - cx) ** 2 + (y - cy) ** 2 > hb.r * hb.r) continue;
       att.hitIds.add(t);
-      const res = t.takeHit(att, hb, dir, x, y);
+      let impactX = cx, impactY = cy;
+      if (guided) {
+        // Pick the near edge of the actual overlap, even when the strike
+        // circle's center is already inside the defender.
+        const reach = Math.sqrt(Math.max(0, hb.r * hb.r - (y - cy) ** 2));
+        impactX = clamp(att.x, Math.max(bx0, x - reach), Math.min(bx1, x + reach));
+        if (t.state === 'shield' || t.buffs.barrier > 0) {
+          const radius = t.guardRadius(), center = t.y + t.h * 0.5;
+          impactY = clamp(impactY, center - radius * 0.8, center + radius * 0.8);
+          const side = Math.sign(att.x - t.x) || -att.facing;
+          impactX = t.x + side * Math.sqrt(radius * radius - (impactY - center) ** 2);
+        }
+      }
+      const res = t.takeHit(att, hb, dir, guided ? impactX : x, guided ? impactY : y);
       if (!res) continue;
       any = true;
+      if (guided) att.noteStrikeContact(impactX, impactY);
       if (res === 'shield') continue;
-      this.onHitFx(att, res, cx, cy, t);
+      this.onHitFx(att, res, impactX, impactY, t);
     }
     return any;
   }
@@ -1595,12 +1613,13 @@ function loop(now) {
     if (showPuppet) {
       const p = showPuppet;
       p.anim.t += dt; p.demoT = (p.demoT || 0) + dt;
-      if (mode === 'select' && p.state === 'idle' && p.demoT > 0.35 && !p.demoDone && !p.victory) { p.demoDone = true; p.moveKey = 'ftilt'; p.move = p.moves.ftilt; p.state = 'attack'; p.stateT = 0; }
+      if (mode === 'select' && !p.game.reducedMotion && p.state === 'idle' && p.demoT > 0.35 && !p.demoDone && !p.victory) { p.demoDone = true; p.moveKey = 'ftilt'; p.move = p.moves.ftilt; p.state = 'attack'; p.stateT = 0; }
       if (p.state === 'attack') { p.stateT += dt / DT; if (p.stateT >= p.move.t) { p.state = 'idle'; p.stateT = 0; } }
-      p.animate(dt, time);
       showStuff.ped.rotation.y += dt * 0.3;
-      showStuff.fill.intensity = mode === 'locker' ? 0.85 : 0.35;
-      p.rig.root.rotation.y = mode === 'select' ? Math.sin(time * 0.6) * 0.19 - 0.68 : mode === 'locker' ? Math.sin(time * 0.5) * 0.35 - 0.95 : -0.25;
+      showStuff.fill.intensity = mode === 'locker' ? 0.85 : 0.72;
+      const turn = p.game.reducedMotion ? 0 : Math.sin(time * 0.58);
+      p.rig.root.rotation.y = mode === 'select' ? turn * 0.20 - 0.66 : mode === 'locker' ? turn * 0.35 - 0.95 : -0.25;
+      p.animate(dt, time);
       if (Math.random() < dt * 20) showFx.spawn((Math.random() - 0.5) * 4, 0.4, (Math.random() - 0.5) * 4, 0, 1 + Math.random() * 2, 0, ...new THREE.Color(CHARS[p.id].color).multiplyScalar(2).toArray(), 2, 0.08 + Math.random() * 0.1, 0, 0, 0);
     }
     showFx.update(dt);

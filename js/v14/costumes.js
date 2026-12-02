@@ -794,7 +794,9 @@ export function wardrobeFor(character) {
           }
         }
       }
-      tailor(definition,character,attach);
+      // The sculpt already includes these hems and plates. A second loose
+      // panel would intersect the sculpt at the hip and float in profile.
+      if (!full || !['gammoth', 'ironclad', 'abby'].includes(character.id)) tailor(definition,character,attach);
       if (hasBody(character.id)) {
         // Head fittings, weapons, garment hinges and vehicle controls are separate.
         const replaced = full ? [definition.torso, definition.armR, definition.armL, definition.legR, definition.legL] : [definition.torso];

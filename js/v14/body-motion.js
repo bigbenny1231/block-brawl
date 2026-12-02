@@ -35,7 +35,7 @@ function step(q,duty,reach,h,speed){
     h*(.15+.37*speed)*lift,(.54*Math.sin(TAU*t)+.16*lift)*speed];
 }
 
-const planted=new Set(['idle','run','attack','landing','jumpsquat','shield','crouch','grab']);
+const planted=new Set(['idle','run','attack','landing','jumpsquat','shield','crouch','grab','hitstun']);
 export function bodyMotion(f,p,phase,sy,sxz,dt,time){
   const r=f.rig,st=f.state,h=r.legR.position.y;
   const speed=clamp(Math.abs(f.vx)/f.c.run,0,1);
@@ -75,7 +75,8 @@ export function bodyMotion(f,p,phase,sy,sxz,dt,time){
       r.head.rotation.x-=.05*Math.cos(2*phase)*speed;
     }
   }
-  const hasContact=f.grounded&&!f.victory&&planted.has(st)&&!f.buffs.hammer;
+  const bracedSpecial = st === 'special' && f.id === 'gammoth';
+  const hasContact=f.grounded&&!f.victory&&(planted.has(st)||bracedSpecial)&&!f.buffs.hammer;
   // Fixed-step gameplay supplies the stride. Render interpolation only affects
   // presentation and never feeds back into velocity or active hitboxes.
   const blend=f.anim.contactBlend=mix(f.anim.contactBlend,hasContact?1:0,1-Math.exp(-dt*38));
@@ -97,7 +98,8 @@ export function bodyMotion(f,p,phase,sy,sxz,dt,time){
   const ground=-drop*sy,ankle=h+r.kneeR.position.y+r.ankleR.position.y;
   // Follow the visible turn through front view. Gameplay facing can switch on
   // its input frame without either foot snapping through a half-turn.
-  const gaitYaw=clamp(f.anim.yaw/BASE_YAW,-1,1)*Math.PI/2;
+  const headingAngle = f.game.showcase ? BASE_YAW : Math.PI/2;
+  const gaitYaw=clamp(f.anim.yaw/BASE_YAW,-1,1)*headingAngle;
   const heading=Math.sin(gaitYaw),travel=Math.sign(f.vx)||f.facing;
   for(const [index,leg,knee,foot] of [[0,r.legR,r.kneeR,r.ankleR],[1,r.legL,r.kneeL,r.ankleL]]){
     const side=index===0?1:-1;
@@ -105,10 +107,11 @@ export function bodyMotion(f,p,phase,sy,sxz,dt,time){
     // The near foot opens outwards instead of projecting over the far ankle.
     const stagger=side * -heading*(.32+.12*brace);
     let ahead=h*stagger-(p.shift/sxz),lift=0,pitch=0;
-    if(running){
+    if (running) {
+      const move = clamp(speed / 0.27, 0, 1);
       [ahead,lift,pitch]=step((q+index*.5)%1,duty,reach,h,speed);
-      ahead*=travel*heading;
-      ahead-=p.shift/sxz;
+      ahead=mix(h*stagger,ahead*travel*heading,smooth(move))-p.shift/sxz;
+      lift*=move;pitch*=move;
     }
     if(st==='attack' && index===1){
       const hit=f.move.hb[0],t=f.stateT,lead=Math.max(1,hit.f0-3);
