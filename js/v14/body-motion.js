@@ -122,7 +122,8 @@ export function bodyMotion(f, p, phase, dt, time) {
   if (!running) return -h * (.045 + .26 * brace + (st === 'attack' ? .045 : 0) + (st === 'idle' ? .012 * Math.sin(time * 3 + f.slot) : 0));
 
   const q = ((phase / TAU) % .5 + .5) % .5;
-  const flight = Math.max(0, (q - gaitDuty(f, speed)) * 2);
+  const duty = gaitDuty(f, speed);
+  const flight = (1 - smooth(clamp(q / .13, 0, 1))) * Math.max(0, (.50 - duty) * 2);
   const rise = Math.sin(Math.PI * q * 2) ** 2;
   return h * (-.105 - .045 * Math.abs(f.anim.accel) + (.045 + flight * .20) * speed * rise);
 }
@@ -167,6 +168,7 @@ export function plantFeet(f, p, phase) {
       f.renderY + worldScale * (ankleHeight + lift + heel),
       worldScale * (localZ * viewX - localX * viewZ));
     r.face.worldToLocal(ankleTarget);
-    poseLeg(leg, knee, ankle, ankleTarget, yaw + displayYaw, pitch, blend);
+    const toeOut = side * (running ? .045 : .085 + f.c.weight * .033);
+    poseLeg(leg, knee, ankle, ankleTarget, yaw + displayYaw + toeOut, pitch, blend);
   }
 }

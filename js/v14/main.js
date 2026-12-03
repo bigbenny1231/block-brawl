@@ -136,7 +136,7 @@ function buildShowScene() {
   // Bevelled exhibition plinth. Its top stays at the fighter's plant height.
   const ped = new THREE.Group();
   const pm = new THREE.MeshStandardMaterial({ color: '#17222f', roughness: 0.39, metalness: 0.53 });
-  const gm = new THREE.MeshStandardMaterial({ color: '#344455', roughness: 0.35, metalness: 0.52 });
+  const gm = new THREE.MeshStandardMaterial({ color: '#202733', roughness: 0.59, metalness: 0.32 });
   const profile = [[0,0],[1.99,0],[2.0,.028],[1.96,.10],[1.83,.14],[1.76,.34],[1.80,.37],[1.84,.41],[0,.41]]
     .map(([radius, height]) => new THREE.Vector2(radius, height));
   const base = new THREE.Mesh(new THREE.LatheGeometry(profile, 72), pm); base.receiveShadow = true; base.castShadow = true;
@@ -144,18 +144,44 @@ function buildShowScene() {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.84, 0.010, 8, 90), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.4, 0.4), toneMapped: false }));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.43;
   rim.receiveShadow = true;
-  ped.add(base, rim, ring); show.add(ped); showStuff.ring = ring; showStuff.ped = ped;
-  const key = new THREE.DirectionalLight('#ffe9d2', 2.29); key.position.set(-3.4, 5.9, 5.7); key.castShadow = true;
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = shadowCanvas.height = 128;
+  const brush = shadowCanvas.getContext('2d');
+  const feather = brush.createRadialGradient(64,64,2,64,64,63);
+  feather.addColorStop(0,'#000b'); feather.addColorStop(.65,'#0006'); feather.addColorStop(1,'#0000');
+  brush.fillStyle = feather; brush.fillRect(0,0,128,128);
+  const groundedShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.5,2.5),
+    new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(shadowCanvas), transparent:true, depthWrite:false }));
+  groundedShadow.position.y = .461;
+  groundedShadow.rotation.x = -Math.PI/2;
+  groundedShadow.scale.y = .62;
+  ped.add(base, rim, ring, groundedShadow); show.add(ped); showStuff.ring = ring; showStuff.ped = ped;
+  const key = new THREE.DirectionalLight('#fff5e9', 2.51); key.position.set(-3.6, 4.6, 5.2); key.castShadow = true;
   key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 6; key.shadow.camera.bottom = -2; key.shadow.bias = -0.00025; key.shadow.normalBias = 0.012;
-  const rimA = new THREE.DirectionalLight('#f3a465', 2.3); rimA.position.set(-5, 4, -5);
-  const rimB = new THREE.DirectionalLight('#87b3ff', 2.22); rimB.position.set(5, 3, -4);
-  show.add(key, rimA, rimB, new THREE.HemisphereLight('#d8e8ff', '#564f5b', 0.67));
+  const rimA = new THREE.DirectionalLight('#ffc995', 2.12); rimA.position.set(-5, 4, -5);
+  const rimB = new THREE.DirectionalLight('#a4bcfc', 2.38); rimB.position.set(5, 3, -4);
+  show.add(key, rimA, rimB, new THREE.HemisphereLight('#e0eaff', '#5b5260', 0.49));
   const fill = new THREE.DirectionalLight('#e4efff', 0); fill.position.set(-2, 3, 8); show.add(fill); showStuff.fill = fill;
   showStuff.rimA = rimA;
   showFx = new FX(show);
   show.fog = new THREE.Fog('#0a0612', 12, 40);
 }
-let showPuppet = null, showMode = 'select';
+let showPuppet = null, showMode = 'select', orbit = 0, orbitTarget = 0, pointer = null;
+const select = $('#select');
+select.addEventListener('pointerdown', event => {
+  if (event.target.closest('button, .sel-info, .sel-bottom, .topbar') || event.button !== 0 || pointer) return;
+  const center = event.clientX / innerWidth;
+  if (center < .15 || center > .58) return;
+  pointer = { id:event.pointerId, x:event.clientX };
+  select.setPointerCapture(event.pointerId);
+});
+select.addEventListener('pointermove', event => {
+  if (pointer?.id !== event.pointerId) return;
+  orbitTarget += (event.clientX - pointer.x) * .009;
+  pointer.x = event.clientX;
+});
+select.addEventListener('lostpointercapture', () => { pointer = null; });
+
 function setShowPuppet(charId, victory, cos = {}) {
   if (showPuppet) { show.remove(showPuppet.rig.root); disposeRig(showPuppet.rig); }
   const stub = { showcase: true, hitstopT: 0, fighters: [], sfx() {},
@@ -168,10 +194,13 @@ function setShowPuppet(charId, victory, cos = {}) {
   p.rig.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   show.add(p.rig.root);
   showPuppet = p;
+  orbit = orbitTarget = 0;
+  const radius = clamp(p.c.h*.41,.78,1.38);
+  showStuff.ped.scale.set(radius/1.83,1,radius/1.83);
   const col = new THREE.Color(CHARS[charId].color);
   showStuff.rimA.color.copy(col).lerp(new THREE.Color('#fff3d6'), 0.64);
-  showStuff.ring.material.color.copy(col).multiplyScalar(1.7);
-  if (!stub.reducedMotion) showFx.burst(0, .52, -.4, CHARS[charId].color, 14, 2.1, 0.55, 0.16, { drag: 3 });
+  showStuff.ring.material.color.copy(col).multiplyScalar(.86);
+  if (!stub.reducedMotion) showFx.burst(0, .48, -.62, CHARS[charId].color, 8, 1.5, 0.46, 0.095, { drag: 3 });
   layoutShowCam();
 }
 function layoutShowCam() {
@@ -1161,6 +1190,8 @@ function buildSelect() {
   CHAR_ORDER.forEach((id, i) => {
     const c = CHARS[id];
     const d = document.createElement('button'); d.className = 'card'; d.dataset.id = id; d.style.setProperty('--cc', c.color); d.style.animationDelay = (i * 0.025) + 's';
+    d.setAttribute('aria-label', c.name);
+    d.title = c.name;
     r.appendChild(d);
     d.addEventListener('click', () => {
       if (!profile.isUnlocked(id)) { sound.sfx('back'); toastSel(CHARS[id].name + ' · ' + profile.unlockHint(id) + ' OR BUY IN SHOP'); return; }
@@ -1176,6 +1207,7 @@ function refreshSelect(changed) {
   document.querySelectorAll('.card').forEach(d => {
     const id = d.dataset.id, un = profile.isUnlocked(id), f = profile.fighter(id);
     d.classList.toggle('on', id === sel.char); d.classList.toggle('locked', !un);
+    d.setAttribute('aria-pressed', String(id === sel.char));
     d.innerHTML = `<img src="${portraits[id]}" alt="">${un ? `<div class="lvb">LV${f.lvl}</div>` : `<div class="lock">${lockSvg}${profile.unlockHint(id).replace('REACH ', '')}</div>`}<div class="nm">${un ? CHARS[id].name : '???'}</div>`;
   });
   $('#selMode').textContent = { vs: 'SMASH', classic: 'CLASSIC LADDER', training: 'TRAINING' }[sel.mode];
@@ -1614,14 +1646,17 @@ function loop(now) {
     if (showPuppet) {
       const p = showPuppet;
       p.anim.t += dt; p.demoT = (p.demoT || 0) + dt;
-      if (mode === 'select' && !p.game.reducedMotion && p.state === 'idle' && p.demoT > 0.35 && !p.demoDone && !p.victory) { p.demoDone = true; p.moveKey = 'ftilt'; p.move = p.moves.ftilt; p.state = 'attack'; p.stateT = 0; }
+      if (mode === 'select' && !p.game.reducedMotion && p.state === 'idle' && p.demoT > 1.55 && Math.abs(orbit) < .4 && !pointer && !p.demoDone && !p.victory) { p.demoDone = true; p.moveKey = 'ftilt'; p.move = p.moves.ftilt; p.state = 'attack'; p.stateT = 0; }
       if (p.state === 'attack') { p.stateT += dt / DT; if (p.stateT >= p.move.t) { p.state = 'idle'; p.stateT = 0; } }
-      showStuff.ped.rotation.y += dt * 0.3;
-      showStuff.fill.intensity = mode === 'locker' ? 0.55 : 0.38;
-      const turn = p.game.reducedMotion ? 0 : Math.sin(time * 0.58);
-      p.rig.root.rotation.y = mode === 'select' ? turn * 0.22 - 0.43 : mode === 'locker' ? turn * 0.35 - 0.95 : -0.25;
+      showStuff.fill.intensity = mode === 'locker' ? 0.43 : 0.28;
+      const turn = p.game.reducedMotion ? 0 : Math.sin(time * 0.67);
+      orbit = p.game.reducedMotion ? orbitTarget : lerp(orbit,orbitTarget,1-Math.exp(-dt*17));
+      p.rig.root.rotation.y = mode === 'select' ? orbit + turn * 0.18 - 0.59 : mode === 'locker' ? turn * 0.34 - 0.89 : -0.27;
       p.animate(dt, time);
-      if (Math.random() < dt * 20) showFx.spawn((Math.random() - 0.5) * 4, 0.4, (Math.random() - 0.5) * 4, 0, 1 + Math.random() * 2, 0, ...new THREE.Color(CHARS[p.id].color).multiplyScalar(2).toArray(), 2, 0.08 + Math.random() * 0.1, 0, 0, 0);
+      if (!p.game.reducedMotion && Math.random() < dt * 6) showFx.spawn(
+        (Math.random() - .5) * 3, .45, -1.05 - Math.random() * 1.2, 0, .72 + Math.random() * 1.2, 0,
+        ...new THREE.Color(p.c.color).multiplyScalar(1.5).toArray(), 1.6, .05 + Math.random() * .042);
+
     }
     showFx.update(dt);
     render(show, showCam);
@@ -1629,6 +1664,7 @@ function loop(now) {
   if (flashA > 0) { $('#flash').style.opacity = flashA.toFixed(2); flashA = Math.max(0, flashA - dt * 2.5); if (flashA === 0) $('#flash').style.opacity = 0; }
 }
 function render(scene, cam) {
+  renderer.toneMappingExposure = scene === show ? .98 : game?.stage?.exposure || 1;
   if (composer) { renderPass.scene = scene; renderPass.camera = cam; composer.render(); }
   else renderer.render(scene, cam);
 }

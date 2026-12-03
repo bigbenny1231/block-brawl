@@ -1,7 +1,7 @@
 // Profiles are measured in local rig space. V is height, U runs from one
 // side seam to the other. The painted front and plain back share their rim.
 import * as THREE from '../../lib/three.module.min.js';
-import { PALETTES } from '../characters.js';
+import { PALETTES, dyeForFighter, hasSignatureDye } from '../characters.js';
 
 const clamp=THREE.MathUtils.clamp;
 const paintOrder=[
@@ -169,9 +169,10 @@ export function paintedFace(head,c){
   head.geo(loft(w*2,h,.414,rows,Math.PI/2,Math.PI*1.5,1),0,0,0,l.skin);
 }
 const lutCache=new Map();
-export function paletteMap(skin){
-  if(lutCache.has(skin))return lutCache.get(skin);
-  const n=16,data=new Uint8Array(n*n*n*4),col=new THREE.Color(),fn=PALETTES[skin].fn;
+export function paletteMap(skin, id){
+  const key = hasSignatureDye(id,skin) ? id + ':' + skin : skin;
+  if(lutCache.has(key))return lutCache.get(key);
+  const n=16,data=new Uint8Array(n*n*n*4),col=new THREE.Color(),fn=dyeForFighter(id,skin);
   for(let z=0;z<n;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){
     col.setRGB(x/(n-1),y/(n-1),z/(n-1));fn(col);
     const off=(x+n*(y+n*z))*4;
@@ -179,13 +180,13 @@ export function paletteMap(skin){
   }
   const tex=new THREE.Data3DTexture(data,n,n,n);
   tex.format=THREE.RGBAFormat;tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
-  lutCache.set(skin,tex);return tex;
+  lutCache.set(key,tex);return tex;
 }
 // Apply the same locker dye transform to painted thread and leather as to its
 // neighboring vertex-painted sleeve. The bottom atlas rows hold protected faces.
-export function colorPaintedKit(rig,skin) {
+export function colorPaintedKit(rig,skin,id) {
   if(!PALETTES[skin]?.fn)return;
-  const palette=paletteMap(skin);
+  const palette=paletteMap(skin,id);
   for(const material of [rig.mats.matte,rig.mats.metal]){
     const light=material.onBeforeCompile;
     material.customProgramCacheKey=()=> 'painted-kit-lut-v1';
