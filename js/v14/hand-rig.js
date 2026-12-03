@@ -66,6 +66,10 @@ export function animateHands(fighter, dt, frame, contact) {
     lead = grip ? .82 : .29;
     support = state === 'hitstun' ? .17 : .27;
     fan = .19;
+  } else if (state === 'idle' && fighter.game.showcase && fighter.id === 'gammoth') {
+    lead = .24;
+    support = .32;
+    fan = .17;
   }
   if (fighter.buffs.hammer) lead = support = .91;
   const response = contact ? .95 : 1 - Math.exp(-Math.max(0, dt) * 21);

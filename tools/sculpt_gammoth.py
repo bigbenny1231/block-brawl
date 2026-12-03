@@ -70,9 +70,9 @@ def body_surface(r):
     for side in [-1,1]:
         # Medial lat, sweeping trap and the three-part shoulder.
         torso = merge(torso,g.shape((side*.442,1.655,-.124),(.205,.345,.235),tilt=side*-.24),.106)
-        torso = merge(torso,g.shape((side*.279,2.066,-.070),(.347,.163,.254),tilt=side*-.38),.136)
-        pec = g.shape((side*.268,1.855,.248),(.335,.196,.179),tilt=side*-.095,exponent=2.29)
-        torso = merge(torso,pec,.071)
+        torso = merge(torso,g.shape((side*.280,2.092,-.061),(.363,.171,.244),tilt=side*-.39),.142)
+        pec = g.shape((side*.277,1.844,.239),(.347,.191,.178),tilt=side*-.102,exponent=2.17)
+        torso = merge(torso,pec,.086)
         torso = merge(torso,g.shape((side*.262,1.840,-.261),(.295,.30,.131),tilt=side*.24),.080)
         for i in range(3):
             center=(side*(.118-.013*i),1.673-i*.112,.276-.013*i)
@@ -83,7 +83,7 @@ def body_surface(r):
     navel = np.exp(-((x/.050)**2+((y-1.365)/.033)**2+((z-.331)/.095)**2))
     chest_edge = np.exp(-((y-(1.684+.13*abs(x)))/.049)**2)
     chest_edge = chest_edge * np.exp(-((z-.374)/.15)**2) * smooth(.038,.20,abs(x)) * (1-smooth(.45,.60,abs(x)))
-    torso = torso + .013*sternum + .018*navel + .018*chest_edge
+    torso = torso + .010*sternum + .017*navel + .012*chest_edge
 
     arm_parts, leg_parts = [], []
     for side in [-1,1]:
@@ -92,13 +92,16 @@ def body_surface(r):
         ax=r['armX']
         def arm_x(value):
             return side*(ax + (shoulder-value)*np.sin(splay))
-        arm = g.shape((arm_x(1.957)-side*.055,1.955,.021),(.225,.237,.286),tilt=-side*.29)
-        arm = merge(arm,g.shape((arm_x(1.670)-side*.012,1.688,.068),(.157,.292,.206),tilt=side*.29),.092)
+        arm = g.shape((arm_x(1.957)-side*.097,1.941,.008),(.228,.256,.260),tilt=side*.31,exponent=1.92)
+        arm = merge(arm,g.shape((arm_x(1.670)-side*.033,1.688,.059),(.166,.294,.194),tilt=side*.29),.102)
         arm = merge(arm,g.shape((arm_x(1.712),1.700,-.110),(.172,.287,.160),tilt=side*.30),.086)
         arm = merge(arm,g.shape((arm_x(elbow),1.461,-.031),(.147,.213,.170),tilt=side*.31),.077)
         arm = merge(arm,g.shape((arm_x(1.295),1.287,.031),(.173,.263,.188),tilt=side*.42),.071)
         arm = merge(arm,g.shape((arm_x(1.197)+side*.016,1.192,-.073),(.120,.197,.141),tilt=side*.23),.074)
         arm = merge(arm,g.shape((arm_x(wrist)+side*.018,1.020,-.005),(.108,.151,.125),tilt=side*.29),.071)
+        ramp=np.exp(-((y-1.645)/.192)**2)*smooth(.038,.18,z)*smooth(.70,.88,abs(x))
+        channel=np.exp(-((abs(x)-(.92-.34*(y-1.52)))/.038)**2)*ramp
+        arm+=.024*channel
         arm_parts.append(arm)
 
         lx=side*r['legX']
@@ -106,11 +109,11 @@ def body_surface(r):
         quad=g.shape((lx+side*.059,.817,.085),(.205,.291,.254),tilt=-side*.12)
         ham=g.shape((lx+side*.037,.744,-.108),(.190,.262,.190),tilt=side*.14)
         knee=g.shape((lx+.006*side,.584,.041),(.171,.208,.227),tilt=side*.16)
-        shank=g.shape((lx+side*.012,.392,-.058),(.206,.260,.212),tilt=-side*.14)
-        calf=g.shape((lx,.426,-.119),(.169,.180,.144),tilt=-side*.10)
-        boot=g.shape((lx+side*.025,.128,.091),(.174,.140,.281),lean=side*.08,exponent=2.75)
+        shank=g.shape((lx+side*.012,.393,-.040),(.183,.256,.184),tilt=-side*.14)
+        calf=g.shape((lx,.431,-.113),(.161,.174,.148),tilt=-side*.10)
+        boot=g.shape((lx+side*.025,.113,.110),(.175,.132,.296),lean=side*.08,exponent=2.95)
         cuff=g.shape((lx+side*.022,.235,-.017),(.173,.149,.185),exponent=2.45)
-        sole=g.shape((lx+side*.034,.055,.124),(.183,.059,.292),exponent=3.7)
+        sole=g.shape((lx+side*.034,.046,.130),(.185,.053,.294),exponent=4.2)
         sole=np.maximum(sole,.009-y)
         thigh=merge(thigh,quad,.073)
         thigh=merge(thigh,ham,.081)
@@ -121,7 +124,7 @@ def body_surface(r):
 
     volume=torso
     for part in [*arm_parts,*leg_parts]:
-        volume=merge(volume,part,.088)
+        volume=merge(volume,part,.113)
     volume=np.maximum(volume,.002-y)
     v,f=g.surface(volume)
     indexes=(v-g.low).T/g.step
@@ -190,24 +193,30 @@ def body_art(v, d, study):
     torso=d[:,0]
     arm=d[:,1]+d[:,2]
     leg=d[:,3]+d[:,4]
-    cloth=(1-smooth(1.315,1.361,y))*smooth(.722,.804,y)*smooth(.21,.73,torso+leg)
+    cut=.743+.049*smooth(.10,.43,abs(x))+.012*np.sin(z*11+x*8)
+    cloth=(1-smooth(1.309,1.347,y))*smooth(cut-.011,cut+.013,y)*smooth(.29,.76,torso+leg)
     waist=smooth(1.231,1.253,y)*(1-smooth(1.310,1.334,y))*torso
-    boot=(1-smooth(.230,.268,y))*leg
-    shin=smooth(.215,.246,y)*(1-smooth(.390,.422,y))*leg
+    boot=(1-smooth(.292,.314,y))*leg
+    shin=smooth(.271,.309,y)*(1-smooth(.394,.420,y))*leg
+    sole=(1-smooth(.050,.066,y))*leg
     wrist=arm*(1-smooth(1.164,1.190,y))*smooth(1.024,1.063,y)*smooth(.60,.85,x)
     uniform=np.maximum.reduce([cloth,boot,shin,wrist])
     skin=1-uniform
     upper=smooth(1.05,2.1,y)
     fiber=np.sin(x*17+y*29+z*12)*.49+np.sin(x*39-y*31+z*32)*.31
     patches=np.sin(x*7-y*11)*np.sin(z*10+x*7)*.39+np.sin(y*18-z*13)*.24
+    grains=np.sin(x*87+y*58+z*136)*np.sin(x*44-y*93+z*67)*np.sin(x*111+y*97-z*55)
     joint=(np.exp(-((y-.56)/.13)**2)*leg+np.exp(-((y-1.43)/.105)**2)*arm)*.14
-    pigment=np.tile(color('72715a'),(len(x),1))
-    pigment+=(upper*.048-.018+patches*.060+fiber*.018)[:,None]
+    pigment=np.tile(color('6e6652'),(len(x),1))
+    pigment+=(upper*.044-.017+patches*.076+fiber*.023+grains*.024)[:,None]
     pigment+=joint[:,None]*[.27,.06,-.18]
     ventral=smooth(.04,.29,z)*torso
     clavicle=np.exp(-((y-2.00)/( .066+.05*abs(x)))**2)*ventral
     shade=smooth(.15,.30,abs(x))*np.exp(-((y-(1.675+.17*abs(x)))/.033)**2)*ventral
     pigment+=clavicle[:,None]*[.047,.041,.02]-shade[:,None]*[.091,.087,.053]
+    tendon=np.exp(-((abs(x)-(.997-.302*(y-1.04)+.012*np.sin(y*24)))/.020)**2)
+    tendon*=arm*smooth(1.085,1.145,y)*(1-smooth(1.315,1.420,y))*smooth(.025,.157,z)
+    pigment+=tendon[:,None]*[-.008,.018,.015]
 
     purple=np.tile(color('433141'),(len(x),1))
     folds=np.cos(41*x+17*y+np.sin(z*27)*.61)*np.sin(y*24-z*10)*.024
@@ -216,7 +225,7 @@ def body_art(v, d, study):
     purple+=(fiber*.018+folds+weave)[:,None]
     purple-=arch[:,None]*[.051,.044,.048]
     pigment=pigment*(1-cloth[:,None])+purple*cloth[:,None]
-    for mask,tint in [(waist,'393337'),(shin,'504b43'),(boot,'343137'),(wrist,'403935')]:
+    for mask,tint in [(waist,'393235'),(shin,'6a6154'),(boot,'393332'),(sole,'242125'),(wrist,'403935')]:
         layer=color(tint)+(fiber*.045+patches*.032)[:,None]
         pigment=pigment*(1-mask[:,None])+layer*mask[:,None]
 
@@ -229,8 +238,8 @@ def body_art(v, d, study):
     scarline=y-(2.017+(x-.28)*.29+.010*np.sin(x*18))
     scar=np.exp(-(scarline/.011)**2)*smooth(.111,.21,x)*(1-smooth(.46,.56,x))*ventral
     pigment=pigment*(1-scar[:,None]*.7)+color('987368')*scar[:,None]*.7
-    rough=.66*skin+.85*cloth+.52*boot+.77*shin+.09*wrist
-    material=np.column_stack((np.clip(rough,.4,.94),.062*boot+.14*wrist,.93*skin+.73*cloth+.17*boot))
+    rough=.75*skin+.86*cloth+.67*boot+.81*shin+.64*wrist
+    material=np.column_stack((np.clip(rough,.5,.96),.048*boot+.11*wrist,.93*skin+.73*cloth+.17*boot))
     finish=np.column_stack((skin,boot*.91+wrist*.74,boot*.07,np.zeros(len(x))))
     return np.column_stack((np.clip(pigment,0,1),material,finish))
 
@@ -279,23 +288,65 @@ def gear(v, faces, attr):
             indices[reverse]=indices[reverse][:,[0,2,1]]
             layers.append((vertices,indices,np.asarray(values)))
 
-    for back in [False,True]:
-        rail([(-.43,1.307),(-.29,1.294),(.07,1.253),(.40,1.254)],.044,.023,'4e454a',0,back)
-        rail([(-.43,1.331),(-.25,1.315),(.11,1.276),(.385,1.278)],.009,.031,'827268',0,back)
-        for side in [-1,1]:
-            rail([(side*.19,1.193),(side*.39,1.043),(side*.43,.941)],.048,.021,'655363',0,back)
-            rail([(side*.166,.844),(side*.25,.796),(side*.422,.825)],.022,.019,'403747',0,back)
-            rail([(side*.165,.365),(side*.317,.338),(side*.469,.372)],.026,.024,'817564',0,back)
-            rail([(side*.15,.268),(side*.322,.233),(side*.469,.269)],.017,.027,'53504b',0,back)
-    for line in [[(.011,1.294),(.111,1.264),(.174,1.296)],[(.01,1.235),(.099,1.211),(.165,1.246)]]:
-        rail(line,.017,.061,'958273',.74)
-    rail([(.016,1.296),(.010,1.240)],.012,.059,'918074',.81)
-    rail([(.170,1.294),(.163,1.242)],.011,.059,'918074',.81)
+    def wrap(center, height, width, rise, tint, finish, membership, slope=0, tread=False):
+        nearby=(abs(v[:,1]-height)<width+abs(slope)+.047)&membership
+        section=faces[nearby[faces].all(1)]
+        section_ids, section_faces=np.unique(section,return_inverse=True)
+        surface=v[section_ids]-[center[0],0,center[1]]
+        vertices,values=[],[]
+        angles=np.linspace(0,2*np.pi,81)[:-1]
+        for turn,angle in enumerate(angles):
+            c,s=np.cos(angle),np.sin(angle)
+            rotation=np.array([[c,0,-s],[0,1,0],[s,0,c]])
+            ray_surface=surface@rotation.T
+            for row in [-1,-.76,.76,1]:
+                y=height+row*width+slope*np.sin(angle)
+                hit=bake.project_front([0,y],ray_surface,section_faces.reshape(-1,3),attr[section_ids])
+                if hit is None:
+                    raise ValueError(f'No garment surface at height {height}, angle {angle}')
+                p,a=hit
+                edge=abs(row)>.95
+                lug=.010*np.sin(turn*2*np.pi/5)**4 if tread else 0
+                p[2]+=rise*(.26 if edge else 1)+lug
+                p=p@rotation+[center[0],0,center[1]]
+                wear=(.81 if edge else 1)+.06*np.cos(angle*13+y*83)
+                a[45:48]=color(tint)*wear
+                a[48:55]=[.85,0,.13,0,*finish,0]
+                vertices.append(p)
+                values.append(a)
+        indices=[]
+        for turn in range(len(angles)):
+            j,k=4*turn,4*((turn+1)%len(angles))
+            for row in range(3):
+                indices.extend([(j+row,j+row+1,k+row+1),(j+row,k+row+1,k+row)])
+        layers.append((np.asarray(vertices),np.asarray(indices)[:,[0,2,1]],np.asarray(values)))
+
+    wrap((0,-.02),1.292,.046,.019,'413935',(.95,0),abs(v[:,0])<.62,.027)
+    for left,right,y in [(-.37,-.31,1.323),(-.18,-.145,1.312),(.277,.318,1.282)]:
+        rail([(left,y-.048),(right,y-.049),(right,y+.031)],.013,.036,'615348',0)
+    rail([(.022,1.329),(.142,1.316),(.18,1.288),(.145,1.259),(.021,1.267),(-.007,1.296),(.022,1.329)],.013,.045,'897765',.56)
+    rail([(.013,1.3),(.081,1.287),(.153,1.292)],.012,.048,'766457',.52)
+
     for side in [-1,1]:
-        rail([(side*.234,.304),(side*.280,.262),(side*.361,.282),(side*.405,.347)],.040,.047,'746c60',.61)
-        for i in range(3):
-            h=.113+i*.033
-            rail([(side*.242,h+.014),(side*.299,h),(side*.358,h+.014)],.008,.027,'8b8174',0)
+        leg=attr[:,9+(side>0)*3:12+(side>0)*3].sum(1)>.66
+        wrap((side*.305,.008),.782,.016,.017,'504052',(0,0),leg,side*.022)
+        wrap((side*.312,-.016),.384,.017,.015,'786a56',(0,0),leg,side*.023)
+        wrap((side*.318,-.017),.327,.021,.020,'433a35',(.86,0),leg,-side*.023)
+        wrap((side*.335,.125),.047,.023,.012,'33302e',(.95,0),leg,tread=True)
+
+        for back in [False,True]:
+            rail([(side*.198,1.146),(side*.336,1.104),(side*.429,1.062)],.017,.021,'64505b',0,back)
+            rail([(side*.205,1.044),(side*.244,.913),(side*.386,.897),(side*.429,1.053)],.009,.016,'564455',0,back)
+            rail([(side*.185,.754),(side*.293,.753),(side*.417,.784)],.005,.026,'76636c',0,back)
+
+        # Independently shaded greave, strap hardware and crossed laces.
+        rail([(side*.247,.375),(side*.277,.331),(side*.309,.248),(side*.332,.228)],.038,.027,'655b51',.26)
+        rail([(side*.215,.366),(side*.252,.327),(side*.283,.287)],.009,.037,'8a7b68',.20)
+        rail([(side*.347,.313),(side*.411,.329),(side*.422,.291),(side*.359,.276),(side*.347,.313)],.009,.040,'857464',.35)
+        for i in range(4):
+            h=.123+i*.028
+            for left in [-1,1]:
+                rail([(side*(.305-left*.065),h),(side*(.305+left*.059),h+.027)],.0048,.026,'807063',0)
     points, triangles, values=[v],[faces],[attr]
     offset=len(v)
     for p,f,a in layers:
@@ -307,43 +358,55 @@ def gear(v, faces, attr):
 
 
 def head_mesh(study, step):
-    g=Sculpt((-.325,-.166,-.31),(.325,.653,.343),step)
+    g=Sculpt((-.325,-.166,-.31),(.325,.681,.343),step)
     x,y,z=g.coords
-    h=g.shape((0,.281,-.014),(.247,.324,.242),exponent=2.34)
-    h=merge(h,g.shape((0,.086,.018),(.226,.174,.204),exponent=2.88),.053)
-    h=merge(h,g.shape((0,-.004,.096),(.163,.103,.164),exponent=2.70),.040)
-    h=merge(h,g.shape((0,.15,.123),(.139,.165,.116),exponent=2.52),.044)
+    h=g.shape((0,.279,-.007),(.240,.314,.241),exponent=2.22)
+    h=merge(h,g.shape((0,.094,.031),(.222,.167,.200),exponent=2.73),.061)
+    h=merge(h,g.shape((0,.004,.102),(.163,.093,.141),exponent=2.75),.049)
+    h=merge(h,g.shape((0,.158,.131),(.155,.143,.108),exponent=2.38),.049)
     # The jaw remains one volume with the temples and nose. Subtract the
     # sockets and mouth line before laying the lids and lips over them.
     for side in [-1,1]:
-        ear=g.shape((side*.245,.249,-.002),(.049,.085,.058),tilt=side*.18)
-        h=merge(h,ear,.026)
-        cheek=g.shape((side*.133,.206,.131),(.096,.107,.122),tilt=side*-.17)
-        h=merge(h,cheek,.023)
-        eye=g.shape((side*.096,.315,.224),(.073,.036,.071),tilt=side*.14)
+        ear=g.shape((side*.241,.235,-.017),(.046,.077,.058),tilt=side*.22)
+        h=merge(h,ear,.025)
+        concha=g.shape((side*.262,.239,.029),(.020,.039,.019),tilt=side*.21)
+        h=np.maximum(h,-concha)
+        cheek=g.shape((side*.139,.208,.127),(.092,.096,.113),tilt=side*-.17)
+        h=merge(h,cheek,.041)
+        eye=g.shape((side*.096,.315,.235),(.061,.026,.045),tilt=side*.12)
         h=np.maximum(h,-eye)
-        crease=g.shape((side*.112,.359,.195),(.089,.042,.074),tilt=side*.26)
-        h=merge(h,crease,.023)
-    nose_bridge=g.shape((.0,.259,.220),(.061,.104,.079),tilt=-.036,exponent=2.57)
-    tip=g.shape((-.008,.209,.267),(.072,.049,.068),exponent=2.15)
+        brow_ridge=g.shape((side*.093,.350,.189),(.112,.043,.068),tilt=side*.20)
+        h=merge(h,brow_ridge,.032)
+        lower_lid=g.shape((side*.099,.294,.212),(.062,.015,.031),tilt=side*.13)
+        h=merge(h,lower_lid,.013)
+    nose_bridge=g.shape((.0,.255,.218),(.060,.101,.067),tilt=-.048,exponent=2.23)
+    tip=g.shape((-.006,.213,.254),(.067,.049,.067),exponent=2.15)
     nose=merge(nose_bridge,tip,.027)
     h=merge(h,nose,.029)
     for side in [-1,1]:
-        nostril=g.shape((side*.036,.194,.288),(.018,.017,.030),tilt=side*.1)
+        nostril=g.shape((side*.032,.193,.279),(.017,.013,.025),tilt=side*.1)
         h=np.maximum(h,-nostril)
-    lip_coords=(x,y+.028*np.clip((x/.125)**2,0,1),z)
-    mouth=form(lip_coords,(0,.110,.234),(.117,.012,.052),exponent=2.5)
+    lip_coords=(x,y+.019*np.clip((x/.125)**2,0,1),z)
+    mouth=form(lip_coords,(0,.111,.244),(.109,.008,.030),exponent=2.5)
     h=np.maximum(h,-mouth)
-    top_lip=form(lip_coords,(0,.125,.233),(.110,.017,.039),exponent=2.4)
-    lower_lip=form(lip_coords,(0,.093,.235),(.102,.013,.035),exponent=2.2)
-    h=merge(merge(h,top_lip,.015),lower_lip,.014)
+    top_lip=form(lip_coords,(0,.122,.223),(.103,.014,.030),exponent=2.4)
+    lower_lip=form(lip_coords,(0,.100,.224),(.096,.014,.031),exponent=2.2)
+    h=merge(merge(h,top_lip,.014),lower_lip,.016)
     # Scalp volume with ridges that converge from the hairline to the nape.
-    hairfield=g.shape((0,.422,-.042),(.249,.195,.236),exponent=2.37)
+    hairfield=g.shape((0,.426,-.039),(.247,.192,.235),exponent=2.22)
     angle=np.arctan2(x,z+.08)
-    strands=np.sin(29*angle+8*y+1.5*np.sin(8*y))*np.sin(42*y-4*z)
-    hairfield+=.0063*strands
-    hairline=.395+.044*np.exp(-(x/.204)**2)+.09*smooth(.03,.19,z)-.103*smooth(.04,.22,-z)
+    strand_wave=13*angle+17*y+5*z+1.3*np.sin(8*y-9*z)
+    locks=np.sin(strand_wave)+.24*np.sin(strand_wave*2.5)
+    hairfield+=.011*locks*smooth(.131,.220,np.sqrt(x*x+(z+.039)**2))
+    hairline=.381+.045*np.exp(-(x/.216)**2)+.08*smooth(.03,.19,z)-.068*smooth(.04,.22,-z)
+    hairline+=.009*np.sin(9*angle)+.005*np.sin(21*angle)
     hairfield=np.maximum(hairfield,hairline-y)
+    for cx,cy,cz,sweep in [(-.16,.507,.014,.13),(-.08,.553,.011,-.25),(.021,.566,-.016,-.32),
+                           (.115,.519,-.025,-.39),(.163,.481,-.085,-.51)]:
+        swept=(x-sweep*(z-cz),y+.24*(z+.048)**2,z)
+        lock=form(swept,(cx,cy,cz),(.067,.074,.196),tilt=-.22,exponent=2.16)
+        lock=np.maximum(lock,hairline-y-.009)
+        hairfield=merge(hairfield,lock,.020)
     h=merge(h,hairfield,.016)
     vertices,triangles=g.surface(h)
     x,y,z=vertices.T
@@ -351,45 +414,49 @@ def head_mesh(study, step):
     width=[[-.16,.10,.26,.47,.64],[155,163,161,168,157]]
     sample=study.sample(x,y,z,rows,width,[399,1127])
     luminance=sample@np.array([.25,.63,.12])
-    skin=np.tile(color('74705a'),(len(x),1))
+    skin=np.tile(color('756650'),(len(x),1))
     skin+=(luminance-.35)[:,None]*[.48,.43,.34]
     skin+=(sample[:,0]-sample[:,2])[:,None]*[.10,.07,.01]
     skin+=.025*(np.sin(x*64)*np.sin(z*71)*np.cos(y*70))[:,None]
     warm=np.exp(-((abs(x)-.134)/.065)**2-((y-.217)/.063)**2)*smooth(.08,.24,z)
     skin+=warm[:,None]*[.075,.023,-.014]
     facial_planes=smooth(.13,.20,z)*smooth(-.04,.06,y)*(1-smooth(.46,.55,y))
-    portrait_sample=np.clip(sample*[1.02,1.20,.97]+[.056,.079,.063],0,1)
-    skin=skin*(1-.73*facial_planes[:,None])+portrait_sample*.73*facial_planes[:,None]
-    hairline=.395+.044*np.exp(-(x/.204)**2)+.09*smooth(.03,.19,z)-.103*smooth(.04,.22,-z)
+    portrait_sample=np.clip(sample*[1.12,1.14,1.04]+[.027,.032,.028],0,1)
+    skin=skin*(1-.46*facial_planes[:,None])+portrait_sample*.46*facial_planes[:,None]
+    angle=np.arctan2(x,z+.08)
+    hairline=.381+.045*np.exp(-(x/.216)**2)+.08*smooth(.03,.19,z)-.068*smooth(.04,.22,-z)
+    hairline+=.009*np.sin(9*angle)+.005*np.sin(21*angle)
     mane=smooth(-.001,.029,y-hairline)
     brow=np.exp(-((y-(.357+.17*(abs(x)-.09)))/.018)**2)*smooth(.026,.074,abs(x))*(1-smooth(.166,.187,abs(x)))*smooth(.185,.246,z)
-    mouth=np.exp(-((y+.028*np.clip((x/.125)**2,0,1)-.110)/.0065)**2)*(1-smooth(.094,.121,abs(x)))*smooth(.195,.250,z)
-    socket=np.exp(-((y-.318)/.046)**2-((abs(x)-.103)/.082)**2)*smooth(.135,.227,z)
+    mouth=np.exp(-((y+.019*np.clip((x/.125)**2,0,1)-.111)/.006)**2)*(1-smooth(.094,.11,abs(x)))*smooth(.195,.250,z)
+    socket=np.exp(-((y-.317)/.029)**2-((abs(x)-.101)/.075)**2)*smooth(.135,.230,z)
     beard=smooth(.028,.070,y)*smooth(.138,.239,z)*(1-smooth(.114,.177,y))
-    skin-=socket[:,None]*[.15,.155,.107]
+    skin-=socket[:,None]*[.091,.084,.067]
     skin+=beard[:,None]*[-.025,-.029,-.020]
     pigment=skin*(1-mane[:,None])+color('2d2b2a')*mane[:,None]
-    pigment*=1-(.66*brow+.52*mouth)[:,None]
-    angle=np.arctan2(x,z+.08)
-    fiber= .039 * mane * np.sin(angle*29+y*34) * (.35+.65*np.sin(35*y+cosine_noise(x)))
+    pigment*=1-(.67*brow+.37*mouth)[:,None]
+    fiber=.027*mane*np.sin(13*angle+17*y+5*z+1.3*np.sin(8*y-9*z))
     pigment+=fiber[:,None]
     scar=np.exp(-((x+.128-(y-.35)*.29)/.008)**2)*smooth(.334,.352,y)*(1-smooth(.399,.429,y))*smooth(.19,.24,z)
     pigment=pigment*(1-.64*scar[:,None])+color('947469')*.64*scar[:,None]
     joints=np.zeros((len(x),45));joints[:,0]=1
-    attr=np.column_stack((joints,np.clip(pigment,0,1),.68-.19*mane,np.zeros(len(x)),.98*(1-mane),1-mane,.15*mane,np.zeros((len(x),2))))
+    attr=np.column_stack((joints,np.clip(pigment,0,1),.77-.20*mane,np.zeros(len(x)),.98*(1-mane),1-mane,.15*mane,np.zeros((len(x),2))))
     # Geometry-backed eyes and pupils are still stable from an oblique camera.
     pieces=[(vertices,triangles,attr)]
     for side in [-1,1]:
-        eye_x=side*.093
-        for center,radii,tint,rough in [
-            ((eye_x,.314,.239),(.047,.014,.037),'897e63',.41),
-            ((eye_x-side*.003,.315,.270),(.018,.012,.010),'9d713c',.32),
-            ((eye_x-side*.003,.315,.279),(.009,.010,.004),'242220',.28),
-            ((eye_x-.005,.319,.282),(.0020,.0022,.0012),'c0ae8d',.25),
-        ]:
-            p,f=oval_mesh(center,radii,step)
-            a=np.zeros((len(p),55));a[:,0]=1;a[:,45:48]=color(tint);a[:,48]=rough
-            pieces.append((p,f,a))
+        eye_x=side*.094
+        # The iris and pupil share one curved surface. Recessing it behind the
+        # upper lid keeps the eye readable without a floating white edge.
+        p,f=oval_mesh((eye_x,.314,.218),(.046,.013,.034),step)
+        iris_radius=np.hypot(p[:,0]-eye_x+side*.003,(p[:,1]-.314)*.91)
+        iris=(1-smooth(.011,.017,iris_radius))*smooth(.235,.248,p[:,2])
+        pupil=(1-smooth(.0045,.008,iris_radius))*iris
+        a=np.zeros((len(p),55))
+        a[:,0]=1
+        a[:,45:48]=color('6e604e')*(1-iris[:,None])+color('987647')*iris[:,None]
+        a[:,45:48]=a[:,45:48]*(1-pupil[:,None])+color('1a1715')*pupil[:,None]
+        a[:,48]=.39+.09*(1-iris)
+        pieces.append((p,f,a))
     points, faces, attributes=[],[],[]
     offset=0
     for p,f,a in pieces:
@@ -397,12 +464,8 @@ def head_mesh(study, step):
     return np.vstack(points),np.vstack(faces),np.vstack(attributes)
 
 
-def cosine_noise(value):
-    return np.cos(value*36)*.70
-
-
 def oval_mesh(center,radii,step):
-    columns,rows=(25,15) if step<.01 else (15,9)
+    columns,rows=(41,23) if step<.01 else (27,17)
     u,v=np.meshgrid(np.linspace(0,2*np.pi,columns),np.linspace(0,np.pi,rows))
     pos=np.stack((np.sin(v)*np.sin(u),np.cos(v),np.sin(v)*np.cos(u)),axis=-1).reshape(-1,3)
     grid=np.arange((rows-1)*columns).reshape(rows-1,columns)[:,:-1].ravel()

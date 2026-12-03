@@ -1,5 +1,5 @@
-const CACHE = 'bb-v26-gammoth-reference-fit';
-const PREVIOUS_CACHE = 'bb-v25-gammoth-sculpt';
+const CACHE = 'bb-v27-gammoth-sculpt-finish';
+const PREVIOUS_CACHE = 'bb-v26-gammoth-reference-fit';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope);
 const entry = 'js/v14/main.js';
@@ -9,6 +9,7 @@ const assets = [
   'js/v14/body-models.js', 'art/v14/fighter-detail.bin.gz', 'art/v14/gammoth-sculpt.bin.gz', 'art/v14/gammoth-finish.webp', 'js/v14/gammoth-fingers.js', 'art/v14/fighter-microfinish.webp', 'js/v14/fighter-finish.js', 'js/v14/fighter-palette.js', 'js/v14/hand-rig.js', 'js/v14/fighter-digits.js', 'lib/fflate-gunzip.min.js', 'js/v14/performance.js', 'js/v14/regalia.js', 'js/v14/body-motion.js', 'js/v14/stages.js', 'js/v14/scenery.js', 'js/v14/sculpt.js',
   'js/v14/head-models.js', 'js/v14/limb-sculpt.js', 'art/v14/head-forms.bin', 'art/v14/head-paint.webp',
   'js/v14/hero-sculpt.js', 'js/v14/hero-motion.js', 'js/v14/costumes.js', 'art/v14/costume-materials.webp', 'art/v14/fighter-portraits.webp',
+  'art/v14/gammoth-portrait.webp',
   'art/v14/castle-vista.webp',
   'art/v14/castle-wall.webp',
   'art/v14/loop-vista.webp',

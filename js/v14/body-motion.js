@@ -45,6 +45,7 @@ const ankleTarget = new Vector3(), kneeDirection = new Vector3(), axis = new Vec
 const sideAxis = new Vector3(), upAxis = new Vector3(), frontAxis = new Vector3();
 const basis = new Matrix4(), rotation = new Quaternion(), kneeWorld = new Quaternion(), footWorld = new Quaternion();
 const footEuler = new Euler(0, 0, 0, 'YXZ');
+const gammothInspection = f => f.game.showcase && f.id === 'gammoth' && f.state === 'idle';
 
 function poseLeg(leg, knee, ankle, point, heading, pitch, blend) {
   const thigh = -knee.position.y, shin = -ankle.position.y;
@@ -119,6 +120,7 @@ export function bodyMotion(f, p, phase, dt, time) {
   }
   if (!hasContact) return null;
   const brace = clamp(p.crouch, 0, 1);
+  if (gammothInspection(f)) return -h * (.020 + .14 * brace + .003 * Math.sin(time * 3));
   if (!running) return -h * (.045 + .26 * brace + (st === 'attack' ? .045 : 0) + (st === 'idle' ? .012 * Math.sin(time * 3 + f.slot) : 0));
 
   const q = ((phase / TAU) % .5 + .5) % .5;
@@ -150,13 +152,13 @@ export function plantFeet(f, p, phase) {
   const displayYaw = f.game.showcase ? r.root.rotation.y : 0;
   const viewX = Math.cos(displayYaw), viewZ = Math.sin(displayYaw);
 
-  const inspectionStance = f.game.showcase && f.id === 'gammoth' && f.state === 'idle';
+  const inspectionStance = gammothInspection(f);
 
   for (const [i, leg, knee, ankle] of [[0, r.legR, r.kneeR, r.ankleR], [1, r.legL, r.kneeL, r.ankleL]]) {
     if (i === 0 && retreat) continue;
     const side = i === 0 ? -1 : 1;
     const spread = Math.abs(leg.position.x) + h * (running ? .036 : inspectionStance ? .043 : .085 + p.crouch * .065);
-    let x = side * Math.abs(turn) * h * (inspectionStance ? .129 : .24), lift = 0, pitch = 0;
+    let x = side * Math.abs(turn) * h * (inspectionStance ? .085 : .24), lift = 0, pitch = 0;
     if (running) {
       const [forward, elevation, roll] = step((q + i * .5) % 1, duty, stride, h, speed);
       x = lerp(x, forward * travel, glide);
