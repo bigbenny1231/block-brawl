@@ -1,6 +1,5 @@
 import * as THREE from '../../lib/three.module.min.js';
-import { PALETTES } from '../characters.js';
-import { paletteMap } from './hero-sculpt.js';
+import { fighterPalette } from './fighter-palette.js';
 import { preserveBodyVolume } from './body-skinning.js';
 import { fitProportions, ARM_BIND_SPLAY } from './body-proportions.js';
 import { addFingerBones } from './hand-rig.js';
@@ -66,10 +65,9 @@ function materialFor(rig, character, cosmetics, portrait = false) {
   material.emissive = rig.mats.matte.emissive;
   material.envMapIntensity = portrait ? .56 : .49;
   const rim = new THREE.Color(character.fx[1]).lerp(new THREE.Color('#f0eafa'), .75);
-  const dye = PALETTES[cosmetics.skin]?.fn && paletteMap(cosmetics.skin);
-  const strength = cosmetics.skin === 'neon' ? .46 : .84;
-  material.customProgramCacheKey = () => 'fighter-finish-' + Boolean(dye) + '-' + portrait;
-  material.onBeforeCompile = shader => applyFighterFinish(shader, rig, finishMap, rim, dye, strength, portrait);
+  const palette = fighterPalette(character, cosmetics.skin);
+  material.customProgramCacheKey = () => 'fighter-finish-' + [Boolean(palette.dye), palette.signature, palette.greenPipper, palette.protectSkin, portrait].join('-');
+  material.onBeforeCompile = shader => applyFighterFinish(shader, rig, finishMap, rim, palette, portrait);
   return material;
 }
 
@@ -106,13 +104,13 @@ export function fitBody(rig, character, cosmetics) {
 }
 
 // Rivet's brow, jaw and eyewear share one sculpture with fixed pigments.
-export function fitSculptedHead(rig, character) {
+export function fitSculptedHead(rig, character, cosmetics) {
   const geometry = forms.get(character.id + '-head');
   if (!geometry) return false;
   const old = rig.head.children[0];
   old.traverse(object => object.geometry?.dispose());
   old.clear();
-  const material = materialFor(rig, character, {}, true);
+  const material = materialFor(rig, character, cosmetics, true);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'sculpted-head-' + character.id;
   mesh.castShadow = mesh.receiveShadow = true;

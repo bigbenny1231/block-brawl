@@ -9,7 +9,7 @@ import { hasBody, hasFullBody, fitSculptedHead } from './body-models.js';
 import { tailor } from './regalia.js';
 import { sculptLimbs } from './limb-sculpt.js';
 
-const metal = { kind: 'metal' }, glow = { kind: 'glow', glow: 1.32 };
+const metal = { kind: 'metal' }, glow = { kind: 'glow', glow: 1.32 }, unchanged = { fixedPigment: true, tile: 0 };
 const sides = [-1, 1];
 const brass = '#e7b458', bone = '#f0dfbe', ink = '#252339';
 const cloth = 1, leather = 2, steel = 3, scales = 4, hair = 5, ivory = 6, stone = 7;
@@ -188,26 +188,26 @@ const nativeHeads = {
       mirrored(head,s,[[.18,.53,-.03,.105],[.235,.66,-.045,.075],[.274,.741,-.060,0]],'#2e57a7');
       mirrored(head,s,[[.194,.555,.042,.054],[.235,.646,.015,.037],[.254,.684,-.005,0]],'#ddad78');
       for(let i=0;i<3;i++)mirrored(head,s,[[.10,.54-i*.12,-.05,.135],[.23,.55-i*.12,-.20,.138],[.34-i*.02,.50-i*.135,-.39,.090],[.39-i*.045,.35-i*.14,-.62+i*.035,.002]],i%2?'#275ebc':'#376dd0');
-      eye(head,s,.102,.361,.272,.125,.124,'#4ba54e',-.18);
+      eye(head,s,.102,.361,.272,.125,.124,'#4ba54e',-.18,unchanged);
       mirrored(head,s,[[.008,.422,.31,.035],[.108,.481,.277,.048],[.215,.506,.22,.011]],'#2652a2');
-      oval(head,s*.097,.206,.264,.158,.096,.129,'#e2b783');
+      oval(head,s*.097,.206,.264,.158,.096,.129,'#e2b783',unchanged);
     }
-    oval(head,0,.261,.383,.061,.048,.057,'#282637');
+    oval(head,0,.261,.383,.061,.048,.057,'#282637',unchanged);
     sweep(head,[[.015,.164,.381,.007],[.092,.156,.379,.011],[.158,.188,.355,.004]],'#62412e');
   },
   pipper(head){
-    oval(head,0,.266,0,.265,.273,.231,'#ecb382');
+    oval(head,0,.266,0,.265,.273,.231,'#ecb382',unchanged);
     for(const s of sides){
-      oval(head,s*.253,.236,-.006,.066,.084,.056,'#e2a074');
-      eye(head,s,.089,.321,.19,.070,.087,'#3d81ac',-.09);
-      mirrored(head,s,[[.026,.404,.201,.018],[.095,.426,.192,.028],[.151,.407,.164,.012]],'#48303a');
-      oval(head,s*.16,.193,.154,.094,.093,.077,'#ebb083');
-      for(let i=0;i<3;i++)oval(head,s*(.046+i*.045),.176+i*.014,.248-i*.018,.071-i*.008,.038,.045,'#33232a',{rz:s*(.17+i*.12)});
+      oval(head,s*.253,.236,-.006,.066,.084,.056,'#e2a074',unchanged);
+      eye(head,s,.089,.321,.19,.070,.087,'#3d81ac',-.09,unchanged);
+      mirrored(head,s,[[.026,.404,.201,.018],[.095,.426,.192,.028],[.151,.407,.164,.012]],'#48303a',unchanged);
+      oval(head,s*.16,.193,.154,.094,.093,.077,'#ebb083',unchanged);
+      for(let i=0;i<3;i++)oval(head,s*(.046+i*.045),.176+i*.014,.248-i*.018,.071-i*.008,.038,.045,'#33232a',{...unchanged,rz:s*(.17+i*.12)});
     }
-    oval(head,0,.238,.252,.103,.08,.107,'#f0a477');
+    oval(head,0,.238,.252,.103,.08,.107,'#f0a477',unchanged);
     oval(head,0,.481,-.029,.314,.209,.266,'#d63439');
     oval(head,0,.416,.174,.263,.039,.204,'#ac2534',{rx:-.13});
-    oval(head,0,.523,.226,.067,.071,.016,'#f8e9ce');
+    oval(head,0,.523,.226,.067,.071,.016,'#f8e9ce',unchanged);
     plate(head,[[-.036,.52],[-.036,.55],[.018,.55],[.036,.532],[.027,.512],[.003,.506],[.003,.484],[-.023,.484],[-.023,.517]],.244,.011,'#bd3139');
   },
   webline(head){
@@ -323,11 +323,11 @@ const nativeHeads = {
     for(const [x,y,z,r] of [[-.069,.498,.15,.041],[.051,.584,.14,.036],[.091,.695,.045,.031]])badge(head,x,y,z,r,'#f5d879');
   }
 };
-function eye(head,s,x,y,z,w,h,iris,tilt){
-  oval(head,s*x,y,z,w,h,w*.35,'#f0e7d9',{rz:s*tilt});
-  oval(head,s*x,y,z+w*.31,w*.49,h*.70,w*.13,iris);
-  oval(head,s*x,y,z+w*.415,w*.23,h*.47,w*.062,'#242535');
-  oval(head,s*x-w*.12,y+h*.25,z+w*.46,w*.115,h*.14,w*.043,'#fff8dd');
+function eye(head,s,x,y,z,w,h,iris,tilt,finish){
+  oval(head,s*x,y,z,w,h,w*.35,'#f0e7d9',{...finish,rz:s*tilt});
+  oval(head,s*x,y,z+w*.31,w*.49,h*.70,w*.13,iris,finish);
+  oval(head,s*x,y,z+w*.415,w*.23,h*.47,w*.062,'#242535',finish);
+  oval(head,s*x-w*.12,y+h*.25,z+w*.46,w*.115,h*.14,w*.043,'#fff8dd',finish);
 }
 function crown(head,r,y,height,d,shade,edge){
   const base=new THREE.CylinderGeometry(r,r*.94,height*.38,12);base.scale(1,1,d/r);
@@ -773,7 +773,7 @@ function idolCostume(def,c,attach) {
 export function wardrobeFor(character) {
   return {
     fitHeads(rig, c, cosmetics) {
-      if (!fitSculptedHead(rig, c)) fitHeads(rig, c, cosmetics);
+      if (!fitSculptedHead(rig, c, cosmetics)) fitHeads(rig, c, cosmetics);
     },
     independentFeet: character.id === 'fizz',
     shape(w,h,d,color) {

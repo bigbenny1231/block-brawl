@@ -203,7 +203,7 @@ body.touchui #toast{top:auto;bottom:12px}
 .badge{position:absolute;top:6px;right:8px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ff2a4a;font-size:11px;line-height:18px;text-align:center;box-shadow:0 0 10px #ff2a4a;display:none;font-style:normal}
 .badge.on{display:block;animation:pulse 1.2s infinite}
 /* ---------- select */
-#select{background:linear-gradient(90deg,rgba(5,4,10,0) 40%,rgba(5,4,10,.55) 70%)}
+#select{touch-action:none;background:linear-gradient(90deg,rgba(5,4,10,0) 40%,rgba(5,4,10,.55) 70%)}
 .sel-mode{position:absolute;top:min(14vh,54px);left:var(--sl);font-size:10px;letter-spacing:.3em;padding:3px 10px;border-radius:5px;background:rgba(255,194,58,.18);border:1px solid rgba(255,194,58,.4);color:var(--gold);font-style:italic}
 .sel-info{position:absolute;right:var(--sr);top:min(15vh,58px);width:min(40vw,330px);text-align:right}
 .ci-title{font-size:min(1.6vw,3.2vh,13px);letter-spacing:.3em;color:var(--gold);font-style:italic}
@@ -222,7 +222,7 @@ body.touchui #toast{top:auto;bottom:12px}
 @keyframes cardIn{0%{opacity:0;transform:skewX(-8deg) translateY(20px)}100%{opacity:1}}
 .card::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(180deg,rgba(255,255,255,.18),transparent 35%);pointer-events:none}
 .card img{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:cover;transform:skewX(8deg) scale(1.15)}
-.card .nm{position:absolute;left:0;right:0;bottom:0;padding:3px 1px 4px;font-size:min(.9vw,1.85vh,9px);text-align:center;font-style:italic;line-height:1.07;letter-spacing:.02em;overflow-wrap:anywhere;background:linear-gradient(0deg,rgba(0,0,0,.97),rgba(0,0,0,0))}
+.card .nm{position:absolute;left:0;right:0;bottom:0;padding:5px 2px 4px;font-size:clamp(6px,.71vw,9px);text-align:center;font-style:italic;line-height:1.05;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(0deg,rgba(0,0,0,.94),rgba(0,0,0,.25))}
 .card .lvb{position:absolute;top:3px;right:5px;font-size:8px;padding:0 4px;border-radius:3px;background:rgba(0,0,0,.6);transform:skewX(8deg);z-index:2}
 .card.on{border-color:#fff;transform:skewX(-8deg) translateY(-4px) scale(1.08);z-index:2;box-shadow:0 0 0 2px var(--cc),0 0 24px var(--cc)}
 .card.on::before{content:"P1";position:absolute;top:3px;left:6px;z-index:3;font-size:9px;background:#ff3b4e;padding:0 5px;border-radius:3px;transform:skewX(8deg)}

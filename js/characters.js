@@ -67,14 +67,14 @@ class P {
     if (costume && o.kind !== 'glow') costume.surface(g, col, o);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
-    paint(g, col, o.j ?? 0.05, o.glow || 1);
+    paint(g, col, o.j ?? 0.05, o.glow || 1, o.fixedPigment);
     return this._push(g, o.kind);
   }
   geo(g, x, y, z, col, o = {}) {
     if (costume && o.kind !== 'glow') costume.surface(g, col, o);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     g.translate(x, y, z);
-    paint(g, col, o.j ?? 0.03, o.glow || 1, o.paintTile !== undefined);
+    paint(g, col, o.j ?? 0.03, o.glow || 1, o.paintTile !== undefined || o.fixedPigment);
     return this._push(g, o.kind);
   }
   mesh(mats) {
@@ -570,6 +570,36 @@ export const PALETTES = {
   wither: { name: 'WITHERED', only: 'rattle', fn: c => { c.getHSL(hsl); c.setHSL(0, 0, hsl.l * 0.2); } },
   netherite: { name: 'NETHERITE', only: 'ironclad', fn: c => { c.getHSL(hsl); c.setHSL(0.8, 0.1, hsl.l * 0.3); } },
 };
+const soft = (a,b,v) => THREE.MathUtils.smoothstep(v,a,b);
+const fighterDyes = {
+  'bolt:gold'(c) {
+    const dominance = soft(.018,.085,c.b-Math.max(c.r,c.g));
+    const brightness = .21*c.r + .62*c.g + .17*c.b;
+    const shine = soft(.015,.42,brightness);
+    const depth = .55 + .91*soft(.005,.54,Math.max(c.r,c.g,c.b));
+    c.setRGB(
+      THREE.MathUtils.lerp(c.r,(.241+.399*shine)*depth,dominance),
+      THREE.MathUtils.lerp(c.g,(.112+.233*shine)*depth,dominance),
+      THREE.MathUtils.lerp(c.b,(.031+.075*shine)*depth,dominance),
+    );
+  },
+  'pipper:greenbro'(c) {
+    const red = soft(.019,.089,c.r-Math.max(c.g,c.b));
+    const warmth = soft(.43,.71,c.g/Math.max(.001,c.r));
+    const brightness = .24*c.r + .62*c.g + .14*c.b;
+    const intensity = .43 + 2.44*soft(.028,.50,brightness);
+    const dye = red * (1-warmth);
+    c.setRGB(THREE.MathUtils.lerp(c.r,.050*intensity,dye),THREE.MathUtils.lerp(c.g,.212*intensity,dye),
+      THREE.MathUtils.lerp(c.b,.071*intensity,dye));
+  },
+};
+export function dyeForFighter(id, skin) {
+  return fighterDyes[id + ':' + skin] ?? PALETTES[skin]?.fn;
+}
+export function hasSignatureDye(id, skin) {
+  return Object.prototype.hasOwnProperty.call(fighterDyes, id + ':' + skin);
+}
+
 export const HATS = {
   none: { name: 'NONE' }, crown: { name: 'ROYAL CROWN' }, tophat: { name: 'TOP HAT' }, party: { name: 'PARTY HAT' }, halo: { name: 'HALO' },
   horns: { name: 'VIKING HORNS' }, shades: { name: 'COOL SHADES' }, phones: { name: 'HEADPHONES' }, propeller: { name: 'PROPELLER CAP' },
@@ -578,7 +608,29 @@ const HAT_FIT = { bolt: { y: 0.6, z: -0.05 }, gogo: { y: 0.55, k: 1.3, z: 0 }, m
 function buildHat(id, mats) {
   const p = new P();
   switch (id) {
-    case 'crown': p.box(0.5, 0.14, 0.5, 0, 0.07, 0, '#f5c542', { kind: 'metal' }); for (let i = 0; i < 4; i++) p.box(0.09, 0.14, 0.09, Math.cos(i * 1.57) * 0.2, 0.2, Math.sin(i * 1.57) * 0.2, '#f5c542', { kind: 'metal' }); p.box(0.08, 0.08, 0.03, 0, 0.08, 0.26, '#ff2a4a', { kind: 'glow', glow: 2 }); break;
+    case 'crown': {
+      const profile = [[.223,.006],[.232,0],[.254,.01],[.263,.033],[.251,.059],
+        [.242,.101],[.244,.119],[.261,.132],[.257,.145],[.225,.146],[.216,.131],[.223,.006]];
+      p.geo(new THREE.LatheGeometry(profile.map(([r,y]) => new THREE.Vector2(r,y)),64),
+        0,0,0,'#bc7c34',{kind:'metal'});
+      for (const y of [.028,.123]) p.geo(new THREE.TorusGeometry(y>.1?.245:.252,.012,8,48),
+        0,y,0,'#efc16c',{kind:'metal',rx:Math.PI/2});
+      const crest = new THREE.Shape().moveTo(-.080,0).lineTo(-.067,.071).lineTo(-.039,.075)
+        .lineTo(0,.149).lineTo(.039,.075).lineTo(.067,.071).lineTo(.080,0).closePath();
+      for (let i=0;i<8;i++) {
+        const a=i*Math.PI/4;
+        const panel=new THREE.ExtrudeGeometry(crest,{depth:.011,bevelEnabled:true,bevelSize:.009,
+          bevelThickness:.007,bevelSegments:3,curveSegments:2});
+        panel.scale(i%2?.80:1,i%2?.67:1,1);
+        p.geo(panel,Math.sin(a)*.241,.126,Math.cos(a)*.241,'#e3a751',{kind:'metal',ry:a});
+        p.geo(new THREE.SphereGeometry(.013,10,7),Math.sin(a)*.265,.075,Math.cos(a)*.265,'#f7cb8b',{kind:'metal'});
+      }
+      for (const [radius,tint] of [[.046,'#703a2a'],[.037,'#d79d50'],[.028,'#c22f60']]) {
+        const jewel=new THREE.OctahedronGeometry(radius,0).scale(.83,1,.49);
+        p.geo(jewel,0,.103,.264+(.046-radius)*.46,tint,{kind:'metal'});
+      }
+      break;
+    }
     case 'tophat': p.geo(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 16), 0, 0.02, 0, '#151515').geo(new THREE.CylinderGeometry(0.22, 0.22, 0.42, 16), 0, 0.23, 0, '#1a1a1a').geo(new THREE.CylinderGeometry(0.225, 0.225, 0.08, 16), 0, 0.08, 0, '#c0202a'); break;
     case 'party': p.geo(new THREE.ConeGeometry(0.2, 0.5, 12), 0, 0.25, 0, '#ff4ab0').geo(new THREE.SphereGeometry(0.06, 8, 6), 0, 0.52, 0, '#ffe040', { kind: 'glow', glow: 1.6 }); break;
     case 'halo': p.geo(new THREE.TorusGeometry(0.24, 0.035, 8, 24), 0, 0.22, 0, '#fff0a0', { kind: 'glow', glow: 3, rx: Math.PI / 2 }); break;
@@ -594,7 +646,7 @@ function buildHat(id, mats) {
 export function buildChar(id, cos = {}, shape = null, wardrobe = null) {
   const mats = makeMats();
   const c = CHARS[id];
-  const pal = PALETTES[cos.skin] && PALETTES[cos.skin].fn;
+  const pal = dyeForFighter(id, cos.skin);
   const keep = new Set((c.keep || []).map(k => k.toLowerCase()));
   CUR_XF = pal ? (col, hex, isGlow) => { if (!keep.has(hex) && !isGlow) pal(col); } : null;
   let rig;
@@ -614,7 +666,7 @@ export function buildChar(id, cos = {}, shape = null, wardrobe = null) {
       const fit = HAT_FIT[id] || {};
       const top = fit.y ?? box.max.y, cz = fit.z ?? (box.min.z + box.max.z) / 2;
       const k = fit.k ?? Math.max(0.75, Math.min(1.6, (box.max.x - box.min.x) / 0.62));
-      hat.scale.setScalar(k); hat.position.set(fit.x ?? 0, top - 0.02, cz);
+      hat.scale.setScalar(k); hat.position.set(fit.x ?? 0, top - (cos.hat === 'crown' ? .047 : .02), cz);
       if (cos.hat === 'shades' || cos.hat === 'phones') hat.position.y = box.min.y + (top - box.min.y) * 0.62 + 0.16 * k;
       if (cos.hat === 'shades') hat.position.z = (fit.front ?? box.max.z) - 0.01;
       rig.head.add(hat); rig.hat = hat;

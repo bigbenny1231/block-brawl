@@ -1,10 +1,9 @@
 // Closed projection hulls reconstructed from registered frontal and profile
 // studies. Texture coordinates stay on the surface as the head or camera turns.
 import * as THREE from '../../lib/three.module.min.js';
-import { PALETTES } from '../characters.js';
-import { paletteMap } from './hero-sculpt.js';
+import { addFighterPalette, fighterPalette } from './fighter-palette.js';
 
-const forms=new Map();
+const forms=new Map(), geometries=new Map();
 let paint;
 // Width, height, depth, chin offset and depth offset relative to the neck.
 const fits={
@@ -14,7 +13,7 @@ const fits={
   pipper:[.74,.71,.70,-.055,.045],webline:[.47,.54,.47,-.09,.01],
   fizz:[.65,.76,.63,-.045,0],rattle:[.58,.57,.53,-.09,0],
   ironclad:[.69,.78,.72,-.08,.055],venomaw:[.77,.78,.83,-.09,.035],
-  gammoth:[.77,.74,.70,-.10,.03],'gwi-ma':[1.47,1.37,1.01,-.18,-.01],
+  gammoth:[.87,.745,.755,-.159,.033],'gwi-ma':[1.47,1.37,1.01,-.18,-.01],
   cinderback:[1.01,.99,1.07,-.13,.075],skiff:[.76,.72,.79,-.09,.05],
   rivet:[.54,.66,.55,-.04,0],brimshell:[1.24,1.17,1.04,-.14,.045],
   nebulo:[.71,.91,.74,-.1,.035],hip:[.412,.439,.424,-.085,.074],
@@ -35,11 +34,15 @@ export function installHeadArt(buffer,texture){
     loaded.set(id,{atlasIndex:i,points:unpack(vertices*3),indices:unpack(triangles*3)});
   }
   if(cursor!==buffer.byteLength || loaded.size!==bytes[4])throw Error('Incomplete head model set');
+  for(const geometry of geometries.values()) geometry.dispose();
+  geometries.clear();
+  forms.clear();
   for(const [id,form] of loaded)forms.set(id,form);
   paint=texture;
 }
 export function hasHeadArt(id){return Boolean(paint) && forms.has(id);}
 function headGeometry(id,fit){
+  if (geometries.has(id)) return geometries.get(id);
   const {points,indices,atlasIndex}=forms.get(id),col=(atlasIndex%3)*2,row=Math.floor(atlasIndex/3);
   const [w,h,d,bottom,center]=fit;
   const position=new Float32Array(points.length),uv=new Float32Array(points.length/3*2);
@@ -56,6 +59,8 @@ function headGeometry(id,fit){
   geo.setAttribute('profilePaint',new THREE.BufferAttribute(side,3));
   geo.setIndex(new THREE.BufferAttribute(indices,1));
   geo.computeVertexNormals();geo.computeBoundingSphere();
+  geo.userData.sharedBody=true;
+  geometries.set(id,geo);
   return geo;
 }
 export function fitHeads(rig,c,cos){
@@ -69,7 +74,8 @@ export function fitHeads(rig,c,cos){
     if(hinge.parent!==rig.head||motion==='hair')return true;
     hinge.traverse(o=>o.geometry?.dispose());rig.head.remove(hinge);return false;
   });
-  const material=new THREE.MeshStandardMaterial({map:paint,roughness:.76,metalness:.015});
+  const material=new THREE.MeshStandardMaterial({map:paint,roughness:.68,metalness:.01});
+  material.envMapIntensity=.52;
   rig.mats.headPaint=material;
   for(const id of ids){
     const fit=fits[id]||[c.look.frame*1.01,c.h*.255,c.look.frame*.93,-.055,0];
@@ -81,36 +87,48 @@ export function fitHeads(rig,c,cos){
   // These share mutable colors with the combat material for damage flash,
   // shield stun and helpless darkening.
   material.color=rig.mats.matte.color;material.emissive=rig.mats.matte.emissive;
-  const dye=PALETTES[cos.skin]?.fn?paletteMap(cos.skin):null;
-  const preserveSkin=Boolean(c.look)||['blockjack','pipper','rivet'].includes(c.id);
-  material.customProgramCacheKey=()=> 'projection-head-v2-'+Boolean(dye)+'-'+preserveSkin;
+  const palette = fighterPalette(c, cos.skin);
+  const preserveSkin = Boolean(c.look) || ['blockjack','pipper','bristle','gogo','bolt'].includes(c.id);
+  const olive = c.id === 'gammoth';
+  material.customProgramCacheKey=()=> 'projection-head-v3-'+[Boolean(palette.dye), palette.signature, palette.greenPipper, preserveSkin, olive].join('-');
   material.onBeforeCompile=shader=>{
     shader.uniforms.headStrike=rig.contact?.strength || {value:0};
     shader.uniforms.headStrikeCenter=rig.contact?.center || {value:new THREE.Vector2()};
     shader.uniforms.headStrikeRadius=rig.contact?.radius || {value:1};
-    shader.vertexShader='varying vec2 headWorld; attribute vec3 profilePaint; varying vec3 vProfile; varying float vProfileView;\n'+shader.vertexShader.replace(
+    shader.vertexShader='varying vec2 headWorld; attribute vec3 profilePaint; varying vec3 vProfile; varying vec3 vHeadRestNormal; varying float vHeadHeight;\n'+shader.vertexShader.replace(
       '#include <project_vertex>',`#include <project_vertex>
       headWorld=(modelMatrix*vec4(transformed,1.)).xy;
       vProfile = profilePaint;
-      vec3 headForward = normalize(mat3(modelViewMatrix)*vec3(0.,0.,1.));
-      vProfileView = dot(normalize(-mvPosition.xyz),headForward);`);
-    shader.fragmentShader='uniform float headStrike,headStrikeRadius; uniform vec2 headStrikeCenter; varying vec2 headWorld; varying vec3 vProfile; varying float vProfileView;\n'+shader.fragmentShader;
-    if(dye){
-      shader.uniforms.headPalette={value:dye};
-      shader.fragmentShader='uniform highp sampler3D headPalette;\n'+shader.fragmentShader;
-    }
+      vHeadRestNormal = normal;
+      vHeadHeight = position.y;`);
+    shader.fragmentShader='uniform float headStrike,headStrikeRadius; uniform vec2 headStrikeCenter; varying vec2 headWorld; varying vec3 vProfile; varying vec3 vHeadRestNormal; varying float vHeadHeight;\n'+shader.fragmentShader;
+    addFighterPalette(shader, palette);
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
       vec3 frontPaint=texture2D(map,vMapUv).rgb;
       vec3 sidePaint=texture2D(map,vProfile.xy).rgb;
-      float around=1.-smoothstep(.44,.69,vProfile.z);
-      float profileView=1.-smoothstep(.12,.49,vProfileView);
-      vec3 pigment=mix(frontPaint,sidePaint,max(around,profileView));
-      ${dye?`float chroma=max(max(pigment.r,pigment.g),pigment.b)-min(min(pigment.r,pigment.g),pigment.b);
-        float amount=smoothstep(.015,.12,chroma);
-        ${preserveSkin?'if(pigment.r>pigment.g*1.12 && pigment.g>pigment.b*1.04)amount=0.;':''}
-        pigment=mix(pigment,texture(headPalette,(clamp(pigment,0.,1.)*15.+.5)/16.).rgb,amount);`:''}
-      diffuseColor.rgb*=pigment;`).replace('#include <opaque_fragment>',`
-      outgoingLight=mix(diffuseColor.rgb+totalEmissiveRadiance,outgoingLight,.71);
+      float forward = normalize(vHeadRestNormal).z;
+      float around = 1.-smoothstep(.43,.70,vProfile.z);
+      float sideward = 1.-smoothstep(-.09,.67,forward);
+      // Bind the front/profile blend to the sculpture. Eyes, nose and
+      // paint no longer swim across the cheek when the fighter turns.
+      vec3 pigment=mix(frontPaint,sidePaint,max(around,sideward*.91));
+      ${olive ? `
+        // Olive skin tonality is shared with the torso. Keep the brows,
+        // scalp, eye sockets and recessed creases dark.
+        float green = smoothstep(.002,.027,pigment.g-pigment.r);
+        float light = dot(pigment,vec3(.22,.64,.14));
+        float skin = green * smoothstep(.016,.070,light);
+        vec3 olivePigment=vec3(.169,.230,.103)*(.59+1.40*smoothstep(.022,.33,light));
+        pigment=mix(pigment,olivePigment,.67*skin);
+      ` : ''}
+      ${palette.dye ? `
+        float mask=1.;
+        ${palette.greenPipper ? 'mask = smoothstep(.321,.405,vHeadHeight);' : preserveSkin ?
+          `mask -= smoothstep(.022,.105,pigment.r-pigment.b) * smoothstep(.006,.045,pigment.g-pigment.b);` : ''}
+        diffuseColor.rgb *= shadeFighterPalette(pigment, mask);
+      ` : 'diffuseColor.rgb *= pigment;'}
+`).replace('#include <opaque_fragment>',`
+      outgoingLight=mix(diffuseColor.rgb+totalEmissiveRadiance,outgoingLight,.92);
       float impulse=1.-smoothstep(0.,max(.001,headStrikeRadius),distance(headWorld,headStrikeCenter));
       outgoingLight+=vec3(1.,.81,.56)*headStrike*impulse*impulse;
       #include <opaque_fragment>`);

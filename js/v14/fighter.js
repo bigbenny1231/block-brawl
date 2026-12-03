@@ -9,7 +9,7 @@ import { articulate, lightCostume, readyPose, soleOffset, stridePose } from '../
 import { fitBody, hasFullBody } from './body-models.js';
 import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
-import { signatureGuard, signatureStrike, carryStride, carriedWeapon, compactGuard, showcaseStance } from './hero-motion.js';
+import { signatureGuard, signatureStrike, carryStride, carriedWeapon, compactGuard, fighterPerformance, showcaseStance } from './hero-motion.js';
 import { attackLimb, choreograph, shoulders, gammothGuard, gammothSpecial, reactToStrike } from './performance.js';
 import { animateHands, animateCloth } from './hand-rig.js';
 import { aimStrike, meetClap, strikePath } from './strike-contact.js';
@@ -106,7 +106,7 @@ export class Fighter {
     this.rig.mats.metal.roughness = 0.34;
     shadeCostume(this.rig, charId);
     lightCostume(this.rig, this.c.fx[1]);
-    colorPaintedKit(this.rig, cos.skin);
+    colorPaintedKit(this.rig, cos.skin, charId);
     if (!game.portrait || hasFullBody(charId)) articulate(this.rig,true,hasFullBody(charId));
     inkCostume(this.rig);
     fitBody(this.rig,this.c,cos);
@@ -869,7 +869,7 @@ export class Fighter {
           readyPose(P, this, breathe);
           signatureGuard(P, c.id, breathe);
           if (this.id === 'gammoth') gammothGuard(P, breathe);
-          if (this.game.showcase) showcaseStance(this, P, breathe);
+          if (this.game.showcase) showcaseStance(this, P);
           bob = breathe * 0.016;
         }
         if (st === 'landing') {
@@ -978,6 +978,7 @@ export class Fighter {
       case 'grabbed': P.aRx = -2.6 + Math.sin(time * 20) * 0.3; P.aLx = -2.4; P.hx = -0.3; P.hd = -0.3; break;
     }
     choreograph(this, P, f, time);
+    fighterPerformance(this, P, time);
     if (!this.victory && !this.buffs.hammer) {
       compactGuard(this, P);
       carriedWeapon(this, P);
@@ -1005,10 +1006,12 @@ export class Fighter {
     r.armL.rotation.set(p.aLx, 0, 0.08 + p.aLz);
     r.hips.rotation.set(p.hx, p.hy * A.yaw / BASE_YAW, -p.lean * A.yaw / BASE_YAW);
     r.head.rotation.set(p.hd, -p.hy * 0.38 - A.yaw * (st === 'idle' ? .32 : .16), p.lean * 0.28);
-    if (r.elbowR) r.elbowR.rotation.x = p.eR;
-    if (r.elbowL) r.elbowL.rotation.x = p.eL;
-    if (r.kneeR) r.kneeR.rotation.x = p.kR;
-    if (r.kneeL) r.kneeL.rotation.x = p.kL;
+    // Rebuild the hinge pose before applying this frame's procedural reach.
+    // Strike IK can rotate all axes, so stale twist must not survive recovery.
+    if (r.elbowR) r.elbowR.rotation.set(p.eR, 0, 0);
+    if (r.elbowL) r.elbowL.rotation.set(p.eL, 0, 0);
+    if (r.kneeR) r.kneeR.rotation.set(p.kR, 0, 0);
+    if (r.kneeL) r.kneeL.rotation.set(p.kL, 0, 0);
     // The palm carries the hilt. Lead with the knuckles on contact, open the
     // off hand for balance, then let it rebound with the forearm.
     if(r.wristR){

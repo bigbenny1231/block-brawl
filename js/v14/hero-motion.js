@@ -133,25 +133,71 @@ export function compactGuard(f, pose) {
   pose.eL = Math.min(pose.eL, -.64);
 }
 
-export function showcaseStance(f, pose, breath) {
-  if (f.id === 'gammoth') {
-    pose.aRx = .18;
-    pose.aLx = -0.21;
-    pose.aRz = -0.095;
-    pose.aLz = .18;
-    pose.eR = -0.53 + breath * .052;
-    pose.eL = -0.79 - breath * .042;
-    pose.hx = .088;
-    pose.hy = -0.12;
-    pose.crouch = .115;
-  } else if (f.id === 'rivet') {
-    pose.aRx = .12;
-    pose.aLx = -0.49;
-    pose.aRz = -0.17;
-    pose.aLz = .22;
-    pose.eR = -0.48;
-    pose.eL = -0.62;
-    pose.hx = .025;
-    pose.hy = -0.09;
+// Offset the mass and gaze separately. Grounded characters keep their feet
+// supported while the pelvis transfers weight and the upper body follows.
+const performance = {
+  pick:     [.14,.14,.19,.58,.32],
+  duelist:  [.09,.23,.23,.34,.59],
+  bruiser:  [.22,.07,.13,.57,.31],
+  shadow:   [.25,.18,.26,.55,.49],
+  sprinter: [.13,.27,.25,.27,.65],
+  spell:    [.08,.17,.31,.24,.40],
+  dancer:   [.09,.29,.34,.32,.51],
+  driver:   [.05,.09,.12,.66,.28],
+  archer:   [.12,.16,.18,.50,.38],
+};
+
+export function fighterPerformance(f, pose, time) {
+  if (f.victory || f.buffs.hammer || f.game.reducedMotion) return;
+  const [weight,reach,head,brace,rebound] = performance[fighters[f.id]?.[0]] ?? performance.duelist;
+  if (f.state === 'idle') {
+    const shift = Math.sin(time * (1.47 + rebound) + f.slot * 2) * .5;
+    const inhale = Math.sin(time * (2.55 + rebound) - .45) * .5 + .5;
+    pose.hx += inhale * weight * .25;
+    pose.crouch += inhale * weight * .23;
+    pose.hy += shift * reach;
+    pose.lean += shift * weight;
+    pose.aRx -= shift * reach * .36;
+    pose.aLx += shift * reach * .31;
+    pose.hd += -inhale * head * .26;
+  } else if (f.state === 'air') {
+    const ascent = Math.max(0, Math.min(1, f.vy / f.c.jump));
+    const descent = Math.max(0, Math.min(1, -f.vy / f.c.fall));
+    const apex = (1 - ascent) * (1 - descent);
+    pose.hx += .27 * (brace * descent - rebound * ascent);
+    pose.aLx += .65 * reach * ascent - .70 * brace * descent;
+    pose.aRx -= .40 * rebound * ascent + .24 * head * apex;
+    pose.crouch += apex * weight;
+    pose.lLx -= .63 * rebound * ascent;
+    pose.kR += .43 * brace * descent;
+    pose.hy -= .29 * head * descent;
+  } else if (f.state === 'landing') {
+    const load = Math.max(0, 1 - f.stateT / Math.max(3, f.lag));
+    pose.hx += load * brace * .31;
+    pose.crouch += load * weight * .73;
+    pose.hd -= load * head * .40;
+    pose.lean += load * reach * .16;
   }
+}
+
+const showcase = {
+  blockjack: {hy:-.20,hx:.04,aLz:.25,aLx:-.33}, bristle:{hy:-.08,aLx:-.19,lean:.12},
+  voidwalker: {hy:.24,crouch:.11,aLz:.24,hd:.16}, gogo:{aRz:-.30,aLz:.27,hx:.13},
+  malgore: {hy:-.17,hx:.14,aLx:-.36,crouch:.13}, bolt:{aRx:.18,aLx:-.38,aRz:-.26,aLz:.22,hx:.09,lean:.11},
+  pipper: {aRx:-.14,aLx:.11,aRz:-.25,aLz:.23,eR:-.68,eL:-.56,hy:.16,lean:.075},
+  webline: {hy:.19,aLx:-.55,aLz:.31,crouch:.46}, fizz:{hx:.09,hd:-.11},
+  rattle: {hy:-.27,aLx:-.53,hd:.09}, ironclad:{aRx:.08,aLx:-.31,aRz:-.30,aLz:.27,hy:-.17},
+  venomaw: {hy:-.21,crouch:.28,aRx:-.16,aLx:-.49,hd:.11},
+  gammoth: {aRx:.15,aLx:-.26,aRz:-.15,aLz:.23,eR:-.57,eL:-.79,hx:.075,hy:-.24,hd:.04,crouch:.21,lean:.09},
+  rumi: {aLx:-.26,hy:-.18,hd:-.10,lean:.08}, mira:{aLx:-.29,aLz:.24,hy:.22,lean:.09},
+  zoey: {aLx:-.47,aLz:.25,hy:-.29,hd:-.12}, jinu:{aRx:.15,aLx:-.31,hy:.17,hd:.05},
+  abby: {hy:-.19,aLz:.24,aLx:-.33,hx:.06}, mystery:{hy:.19,aLz:.22,aLx:-.35,hd:.18},
+  romance: {hy:-.25,aLx:-.39,hd:-.075,lean:.075}, 'baby-saja':{hy:.17,aLx:-.42,hd:-.08},
+  'gwi-ma': {hy:-.15,hx:.15,hd:.17,crouch:.21,aLx:-.48}, cinderback:{aLx:-.31,hy:-.25,hd:.13},
+  skiff: {hx:.10,hy:.09}, 'hip-hop':{hx:.09,hy:-.065}, rivet:{aRx:.12,aLx:-.42,aRz:-.17,aLz:.22,eR:-.48,eL:-.62,hx:.025,hy:-.22},
+  brimshell: {hx:.13,hy:-.26,hd:.12,aLx:-.33}, nebulo:{hy:-.22,hd:-.11,aLx:-.47},
+};
+
+export function showcaseStance(f, pose) {
+  Object.assign(pose, showcase[f.id]);
 }

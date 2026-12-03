@@ -17,6 +17,7 @@ from scipy.ndimage import gaussian_filter
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from skimage.measure import marching_cubes
+from fighter_costume import fitted_costume, rework_surfaces
 
 ART = Path('art/v14')
 
@@ -160,7 +161,9 @@ def build_hand(name, r, side, border, color):
     armoured = name in {'ironclad','bristle','malgore','gwi-ma','brimshell','rattle'}
     palm_color = color.copy()
     if name == 'gammoth':
-        palm_color = srgb('659642')
+        palm_color = srgb('748d53')
+    elif name == 'ironclad':
+        palm_color = srgb('908a79')
     elif bare and r['skin']:
         palm_color = srgb(r['skin'].lstrip('#')) * .93 + color * .07
     elif name in {'bolt','pipper'}:
@@ -173,10 +176,10 @@ def build_hand(name, r, side, border, color):
     rim = np.quantile(np.abs(border[:, [0, 2]] - center), .91, axis=0)
     rim = np.clip(rim, height * .014, height * .063)
     wrist, wrist_depth = rim
-    broad = 1.18 if name in {'gammoth','ironclad','brimshell','bristle'} else 1.08
+    broad = 1.22 if name in {'gammoth','ironclad','brimshell','bristle','bolt','pipper'} else 1.08
     width = min(height * .066, max(wrist * broad, height * .026))
     length = min(height * .065, max(abs(r['grip'][1]) * .96, width * 1.25))
-    depth = max(width * .48, wrist_depth * .85)
+    depth = max(width * (.62 if name in {'bolt','pipper'} else .48), wrist_depth * .85)
     cut = border[:, 1].mean()
     shift = np.array([center[0], cut, center[1]])
     hand = []
@@ -228,7 +231,9 @@ def build_hand(name, r, side, border, color):
     distance = np.column_stack([a[0].min(axis=1) for a in attrs])
     nearest = np.argmin(distance,axis=1)
     paint = np.repeat(palm_color[None,:],len(vertices),axis=0)
-    settings = np.repeat(np.array([[.53 if bare else .62,.0 if bare else .075,.04 if bare else .48]]),len(vertices),axis=0)
+    hand_dye = .97 if name in {'gammoth','ironclad'} else .04 if bare else .48
+    hand_metal = .52 if name == 'ironclad' else .0 if bare else .075
+    settings = np.repeat(np.array([[.60 if bare else .62,hand_metal,hand_dye]]),len(vertices),axis=0)
     surface = np.repeat(np.array([[float(bare),float(not bare),.78 if armoured else .02,0.0]]),len(vertices),axis=0)
     top = smooth(-length*.18,length*.059,vertices[:,1])
     paint = paint * (1-top[:,None]) + color*top[:,None]
@@ -393,58 +398,6 @@ def project_front(xy, vertices, triangles, data):
     return np.array([x,y,depth[i]]),(data[face[i]]*bary[i,:,None]).sum(0)
 
 
-def tailor(name,r,mesh):
-    if not r.get('full'): return mesh
-    vertices, triangles, data = mesh
-    if name in {'gammoth','rattle','webline','venomaw','pipper','bolt','gogo'}: return mesh
-    shoulder,hips,span,h=(r[k] for k in ('shoulder','hips','armX','height'))
-    gap=shoulder-hips
-    clothes=name in {'rivet','rumi','mira','zoey','jinu','abby','mystery','romance','baby-saja','blockjack','voidwalker'}
-    hue = {'rivet':'b7bec6','rumi':'eab448','mira':'dabee9','zoey':'f4cd81','jinu':'c3cddd','abby':'afc4cd',
-           'mystery':'c6a8eb','romance':'e4a2ab','baby-saja':'b3ada0','bristle':'d8a07a','blockjack':'b5c6d1',
-           'voidwalker':'8f8a9e','gwi-ma':'ef997c','malgore':'cd9671'}.get(name,'b0a5a0')
-    trim=srgb(hue)
-    ridge = [(.39,.79),(.30,.69),(.28,.55),(.11,.36)] if clothes else [(.68,.64),(.54,.53),(.31,.45),(.09,.43)]
-    hardware=[]
-    for side in [-1,1]:
-        hardware.append(([(side*x,y) for x,y in ridge],h*(.0028 if clothes else .0045),trim,.29 if clothes else .62))
-        if name=='rivet':
-            hardware.append(([(side*.495,.63),(side*.518,.57),(side*.536,.44)],h*.0022,trim*.59,.44))
-    if name=='rivet':
-        for y in [.23,.32,.41,.50,.59,.68,.77]:
-            hardware.append(([(.034,y),(.084,y+.024)],h*.0032,trim*.86,.60))
-    if not clothes:
-        hardware.append(([(-.35,.24),(-.14,.22),(0,.21),(.14,.22),(.35,.24)],h*.0048,trim*.69,.53))
-    fitted_vertices,fitted_faces,fitted_data=[],[],[]
-    visible=triangles[(vertices[triangles,2].max(axis=1)>.05*h)&(vertices[triangles,1].max(axis=1)>hips)]
-    for path,width,color,metal in hardware:
-        line=np.array(path)*[span,gap]+[0,hips]
-        samples=[]
-        for a,b in zip(line,line[1:]):
-            samples.extend(np.linspace(a,b,1+max(2,int(np.linalg.norm(b-a)/(h*.013))))[:-1])
-        samples.append(line[-1])
-        previous = None
-        for i,position in enumerate(samples):
-            direction=samples[min(i+1,len(samples)-1)]-samples[max(0,i-1)]
-            cross=np.array((-direction[1],direction[0]))/np.linalg.norm(direction)
-            section=[project_front(position+cross*width*side,vertices,visible,data) for side in [-1,0,1]]
-            if any(hit is None for hit in section):
-                previous=None
-                continue
-            ring=len(fitted_vertices)
-            for j,(point,attr) in enumerate(section):
-                point[2]+=h*(.0032 if j==1 else .0014)
-                attr[45:48]=color*(1 if j==1 else .73)
-                attr[48:51]=[.45,metal,.45]
-                attr[51:55]=[0,0,.6,0]
-                fitted_vertices.append(point)
-                fitted_data.append(attr)
-            if previous is not None:
-                for j in range(2):
-                    fitted_faces.extend(((previous+j,ring+j,ring+j+1),(previous+j,ring+j+1,previous+j+1)))
-            previous=ring
-    if not fitted_faces:return mesh
-    return np.vstack((vertices,fitted_vertices)),np.vstack((triangles,np.array(fitted_faces)+len(vertices))),np.vstack((data,fitted_data))
 
 def pack(name, mesh):
     point, faces, a = mesh
@@ -506,15 +459,23 @@ def main():
     for model in read_models(ART/'fighter-sculpts.bin.gz'):
         name, point, faces, joints, pigment, settings = model
         r=landmarks.get(name,{})
+        if name in {'pipper','gammoth'}:
+            # Retire flat duplicate straps and waistband before projecting
+            # the replacement garment construction onto the core.
+            labels = components(faces, len(point))
+            keep = labels == np.argmax(np.bincount(labels))
+            faces = (np.cumsum(keep)-1)[faces[keep[faces].all(axis=1)]]
+            point, joints, pigment, settings = (a[keep] for a in (point,joints,pigment,settings))
         point,pigment=refine_silhouette(name,r,point,joints,pigment)
         surface=surface_mask(name,r,point,faces,joints,pigment,settings)
         mesh = point, faces, np.column_stack((joints,pigment,settings,surface))
+        mesh = rework_surfaces(name, r, mesh)
         if r.get('full'):
             hands[name]=[]
             for side in [-1,1]:
                 mesh,digits=install_hand(name,r,side,mesh)
                 hands[name].append(digits)
-            mesh=tailor(name,r,mesh)
+            mesh=fitted_costume(name,r,mesh,project_front)
         output.append(pack(name,mesh))
         print(f'{name:12} {len(mesh[0]):6d} vertices {len(mesh[1]):7d} triangles',flush=True)
     payload=b'BBA2'+bytes([len(output)])+b''.join(output)
