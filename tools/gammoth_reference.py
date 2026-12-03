@@ -47,6 +47,11 @@ def morph(mesh, r):
     leg_x=axis*r['legX']+(px-axis*old['legX'])*np.interp(py,[0,.16,.48,.70,1.09,1.37],[.76,.77,.73,.71,.73,.81])
     leg_z=pz*np.interp(py,[0,.16,.48,.70,1.08,1.37],[.83,.81,.82,.79,.77,.80])
     xyz+=np.column_stack((leg_x,leg_y,leg_z))*(d[:,3]+d[:,4])[:,None]
+    # Move the outer deltoid crest below the trapezius while preserving the
+    # shoulder pivot and giving the upper arm a gentler transition into the neck.
+    outer=np.clip((abs(px)-.43)/.46,0,1)
+    crest=np.exp(-((py-1.990)/.235)**2)
+    xyz[:,1]-=.079*outer*crest
     return xyz,f,a
 
 
@@ -76,7 +81,7 @@ def body_uv(mesh,r):
     px=core*px0+arm*arm_px+leg*leg_px
     py=core*py0+arm*py1+leg*py2
     sewn=a[:,50]<.19
-    strength=np.where(sewn,.12,.86)*(.88+.12*a[:,51])
+    strength=np.where(sewn,0,.40+.31*a[:,51])
     return uv(px,py,strength)
 
 
@@ -86,7 +91,9 @@ def head_uv(mesh):
     pixels=np.interp(y,[-.11,-.01,.065,.115,.20,.319,.365,.47,.615],
         [128,112,101,91,77,61,53,34,7])
     width=np.interp(y,[-.16,.10,.26,.47,.64],[155,163,161,168,157])
-    strength=np.where(a[:,48]<.37,0,.79)
+    # The sculpt owns eye, lip and hair detail. Project a less dominant layer
+    # onto the complexion, avoiding a second set of eyes and mouth contours.
+    strength=.33*a[:,51]*np.clip((abs(x)-.10)/.13,0,1)
     return (p*[.91,.91,.92],f,a),uv(x*width,pixels,strength)
 
 

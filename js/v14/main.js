@@ -162,7 +162,7 @@ function buildShowScene() {
   const rimB = new THREE.DirectionalLight('#a4bcfc', 2.38); rimB.position.set(5, 3, -4);
   show.add(key, rimA, rimB, new THREE.HemisphereLight('#e0eaff', '#5b5260', 0.49));
   const fill = new THREE.DirectionalLight('#e4efff', 0); fill.position.set(-2, 3, 8); show.add(fill); showStuff.fill = fill;
-  showStuff.rimA = rimA;
+  Object.assign(showStuff, { key, rimA, rimB });
   showFx = new FX(show);
   show.fog = new THREE.Fog('#0a0612', 12, 40);
 }
@@ -198,7 +198,12 @@ function setShowPuppet(charId, victory, cos = {}) {
   const radius = clamp(p.c.h*.41,.78,1.38);
   showStuff.ped.scale.set(radius/1.83,1,radius/1.83);
   const col = new THREE.Color(CHARS[charId].color);
-  showStuff.rimA.color.copy(col).lerp(new THREE.Color('#fff3d6'), 0.64);
+  const gammoth = charId === 'gammoth';
+  showStuff.key.intensity = gammoth ? 1.84 : 2.51;
+  showStuff.key.color.set(gammoth ? '#fff8f0' : '#fff5e9');
+  showStuff.rimA.intensity = gammoth ? 1.36 : 2.12;
+  showStuff.rimA.color.copy(col).lerp(new THREE.Color('#fff3d6'), gammoth ? 0.86 : 0.64);
+  showStuff.rimB.intensity = gammoth ? 1.78 : 2.38;
   showStuff.ring.material.color.copy(col).multiplyScalar(.86);
   if (!stub.reducedMotion) showFx.burst(0, .48, -.62, CHARS[charId].color, 8, 1.5, 0.46, 0.095, { drag: 3 });
   layoutShowCam();
@@ -242,7 +247,11 @@ const portraitSheet = [
 async function makePortraits() {
   if (!params.has('renderPortraits')) {
     try {
-      const sheet = await new THREE.ImageLoader().loadAsync(artURL('fighter-portraits'));
+      const loader = new THREE.ImageLoader();
+      const [sheet, gammoth] = await Promise.all([
+        loader.loadAsync(artURL('fighter-portraits')),
+        loader.loadAsync(artURL('gammoth-portrait')).catch(() => null),
+      ]);
       const cv = document.createElement('canvas');
       const size = sheet.width / 7;
       cv.width = cv.height = size;
@@ -252,6 +261,7 @@ async function makePortraits() {
         ctx.drawImage(sheet,(i%7)*size,Math.floor(i/7)*size,size,size,0,0,size,size);
         portraits[id] = cv.toDataURL('image/png');
       });
+      if (gammoth) portraits.gammoth = gammoth.src;
     } catch { /* Recover using the same fighter models if the sheet is unavailable. */ }
   }
   const missing = CHAR_ORDER.filter(id => !portraits[id]);

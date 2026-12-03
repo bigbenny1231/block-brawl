@@ -168,17 +168,23 @@ export function shoulders(f,p,frame,phase){
 
 export function gammothGuard(pose, breath, showcase = false) {
   const settle = breath - .5;
-  pose.aRx = showcase ? .035 : -.35;
-  pose.aLx = showcase ? -.19 : -.27;
   pose.aRz = -.16 - settle * .026;
   pose.aLz = .20 + settle * .032;
-  pose.eR = (showcase ? -.23 : -.83) + settle * .062;
-  pose.eL = (showcase ? -.44 : -.97) - settle * .044;
   pose.hx = (showcase ? .027 : .084) + settle * .028;
   pose.hy = (showcase ? -.099 : -.22) - settle * .053;
-  pose.lean = (showcase ? .036 : .10) + settle * .035;
   pose.hd = .046 - settle * .034;
-  pose.crouch = (showcase ? .078 : .17) + settle * .073;
+  pose.aRx = showcase ? .05 : -.35;
+  pose.aLx = showcase ? -.08 : -.27;
+  pose.eR = showcase ? -.18 + settle * .040 : -.83 + settle * .062;
+  pose.eL = showcase ? -.27 - settle * .037 : -.97 - settle * .044;
+  pose.lean = showcase ? .016 + settle * .020 : .10 + settle * .035;
+  pose.crouch = showcase ? .028 + settle * .033 : .17 + settle * .073;
+  if (showcase) {
+    pose.kR = .09;
+    pose.kL = .16;
+    pose.lRx = .018;
+    pose.lLx = -.026;
+  }
 }
 
 export function gammothStride(pose, phase, speed) {
