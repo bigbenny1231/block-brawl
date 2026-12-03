@@ -32,17 +32,20 @@ export async function loadArt() {
 }
 
 async function loadBodies(loader) {
-  const [response, sculpt, finish] = await Promise.all([
+  const [response, sculpt, finish, reference] = await Promise.all([
     fetch(new URL('../../art/v14/fighter-detail.bin.gz', import.meta.url)),
     fetch(new URL('../../art/v14/gammoth-sculpt.bin.gz', import.meta.url)),
     loader.loadAsync(artURL('fighter-microfinish')),
+    loader.loadAsync(artURL('gammoth-finish')),
   ]);
   if (!response.ok || !sculpt.ok) throw Error('Could not load fighter detail');
   finish.wrapS = finish.wrapT = THREE.RepeatWrapping;
   finish.anisotropy = 4;
+  reference.colorSpace = THREE.SRGBColorSpace;
+  reference.anisotropy = 4;
   const archives = await Promise.all([response.arrayBuffer(), sculpt.arrayBuffer()]);
   for (const [i, archive] of archives.entries()) {
-    installBodies(gunzipSync(new Uint8Array(archive)).buffer, finish, { replaceRoster: i === 0 });
+    installBodies(gunzipSync(new Uint8Array(archive)).buffer, finish, { replaceRoster: i === 0, reference: i === 1 ? reference : null });
   }
 }
 

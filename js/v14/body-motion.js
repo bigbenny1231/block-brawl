@@ -150,11 +150,13 @@ export function plantFeet(f, p, phase) {
   const displayYaw = f.game.showcase ? r.root.rotation.y : 0;
   const viewX = Math.cos(displayYaw), viewZ = Math.sin(displayYaw);
 
+  const inspectionStance = f.game.showcase && f.id === 'gammoth' && f.state === 'idle';
+
   for (const [i, leg, knee, ankle] of [[0, r.legR, r.kneeR, r.ankleR], [1, r.legL, r.kneeL, r.ankleL]]) {
     if (i === 0 && retreat) continue;
     const side = i === 0 ? -1 : 1;
-    const spread = Math.abs(leg.position.x) + h * (running ? .036 : .085 + p.crouch * .065);
-    let x = side * Math.abs(turn) * h * .24, lift = 0, pitch = 0;
+    const spread = Math.abs(leg.position.x) + h * (running ? .036 : inspectionStance ? .043 : .085 + p.crouch * .065);
+    let x = side * Math.abs(turn) * h * (inspectionStance ? .129 : .24), lift = 0, pitch = 0;
     if (running) {
       const [forward, elevation, roll] = step((q + i * .5) % 1, duty, stride, h, speed);
       x = lerp(x, forward * travel, glide);

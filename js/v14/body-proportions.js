@@ -17,7 +17,7 @@ const dimensions = {
   rattle:     { hip: 1.00, shoulder: .95, pelvis: 1.13, upper: 1.03, forearm: .91 },
   ironclad:   { hip: 1.15, shoulder: .96, rise: -0.035, upper: .86, forearm: .88, hands: .86 },
   venomaw:    { hip: 1.09, shoulder: .98, pelvis: 1.08, forearm: .91, hands: 1.04 },
-  gammoth:    { hip: 1.14, shoulder: .89, rise: -0.07, upper: .91, forearm: .92, hands: .84, pelvis: 1.13 },
+  gammoth:    { hip: 1.40, shoulder: .645, rise: .048, upper: .835, forearm: .76, hands: .91, pelvis: .95, thigh: .90, neckLift: .105 },
   rumi:       { hip: 1.035, shoulder: .89, pelvis: 1.13, forearm: .97, hands: 1.22 },
   mira:       { hip: 1.05, shoulder: .92, pelvis: 1.12, forearm: .99, hands: 1.22 },
   zoey:       { hip: 1.01, shoulder: .91, pelvis: 1.12, forearm: .96, hands: 1.20 },
@@ -45,7 +45,8 @@ export function fitProportions(rig, id) {
   const oldKnee = oldHip + rig.kneeL.position.y;
   const oldAnkle = oldKnee + rig.ankleL.position.y;
   const hip = oldHip * shape.hip;
-  const spineY = lerp(hip, neck, (oldSpine - oldHip) / (neck - oldHip));
+  const fittedNeck = neck + (shape.neckLift ?? 0);
+  const spineY = lerp(hip, fittedNeck, (oldSpine - oldHip) / (neck - oldHip));
   const shoulder = oldShoulder + (shape.rise ?? 0) * neck;
   const width = oldWidth * shape.shoulder, legWidth = oldLegWidth * (shape.pelvis ?? 1);
   const upper = oldUpper * (shape.upper ?? 1), forearm = oldForearm * (shape.forearm ?? 1);
@@ -54,7 +55,7 @@ export function fitProportions(rig, id) {
 
   hips.position.y = hip;
   spine.position.y = spineY - hip;
-  head.position.y = neck - spineY;
+  head.position.y = fittedNeck - spineY;
   for (const [side, sign] of [['R', -1], ['L', 1]]) {
     rig['arm' + side].position.set(sign * width, shoulder - spineY, 0);
     rig['elbow' + side].position.y = -upper;

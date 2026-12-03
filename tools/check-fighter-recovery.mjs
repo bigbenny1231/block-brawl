@@ -19,6 +19,15 @@ for (const id of CHAR_ORDER.filter(hasFullBody)) {
   const fighter = new Fighter(arena, 0, id, false, 'normal');
   arena.fighters = [fighter];
   fighter.grounded = true;
+  if (id === 'gammoth') {
+    const { body, head, legR } = fighter.rig;
+    for (const mesh of [body, head.getObjectByName('sculpted-head-gammoth')]) {
+      const coordinates = mesh.geometry.getAttribute('referenceUv');
+      assert.equal(coordinates.count, mesh.geometry.getAttribute('position').count);
+      assert(coordinates.normalized, 'Gammoth reference coordinates must be normalized');
+    }
+    assert(legR.position.y / fighter.c.h > .49, 'Gammoth lost the longer leg fit');
+  }
   const { elbowR, elbowL, kneeR, kneeL, ankleR, ankleL, sole } = fighter.rig;
   for (const facing of [-1, 1]) {
     fighter.facing = facing;
