@@ -166,15 +166,32 @@ export function shoulders(f,p,frame,phase){
   r.armL.rotation.y-=turn;
 }
 
-export function gammothGuard(pose, breath) {
-  pose.aRx = -0.39;
-  pose.aLx = -0.30;
-  pose.aRz = -0.055;
-  pose.aLz = 0.015;
-  pose.eR = -1.02 + breath * 0.05;
-  pose.eL = -1.30 - breath * 0.08;
-  pose.hy = -0.19;
-  pose.crouch = 0.18 + breath * 0.045;
+export function gammothGuard(pose, breath, showcase = false) {
+  const settle = breath - .5;
+  pose.aRx = showcase ? -.10 : -.49;
+  pose.aLx = showcase ? -.49 : -.30;
+  pose.aRz = -.20 - settle * .026;
+  pose.aLz = .25 + settle * .032;
+  pose.eR = (showcase ? -.54 : -1.06) + settle * .08;
+  pose.eL = (showcase ? -.72 : -1.27) - settle * .05;
+  pose.hx = .085 + settle * .035;
+  pose.hy = -.23 - settle * .06;
+  pose.lean = .13 + settle * .042;
+  pose.hd = .075 - settle * .042;
+  pose.crouch = .23 + settle * .09;
+}
+
+export function gammothStride(pose, phase, speed) {
+  const extension = Math.sin(phase - .4) * speed;
+  const load = Math.cos(phase) * speed;
+  pose.aRx = -.29 + extension * .42;
+  pose.aLx = -.27 - extension * .40;
+  pose.eR = -.69 - Math.max(0, load) * .29;
+  pose.eL = -.68 + Math.min(0, load) * .27;
+  pose.aRz = -.23 - Math.abs(extension) * .075;
+  pose.aLz = .23 + Math.abs(extension) * .075;
+  pose.lean += load * .10;
+  pose.hd -= Math.abs(load) * .058;
 }
 
 export function gammothSpecial(p, f, frame, clapFrame) {
@@ -184,7 +201,9 @@ export function gammothSpecial(p, f, frame, clapFrame) {
     const spread = load * (1 - sweep);
     p.crouch = .33 * spread + .22 * sweep * (1 - settle);
     p.hx = -.25 * spread + .41 * sweep * (1 - settle);
-    p.shift = .09 * sweep * (1 - settle);
+    p.shift = .13 * sweep * (1 - settle);
+    p.lean = -.12 * spread + .10 * sweep * (1 - settle);
+    p.hy = -.20 * spread + .14 * release * (1 - settle);
     p.hd = -.12 * spread + .14 * sweep * (1 - settle);
     p.aRx = -.42 - .55 * spread - .67 * sweep + .95 * settle;
     p.aLx = -.50 - .61 * spread - .54 * sweep + .92 * settle;

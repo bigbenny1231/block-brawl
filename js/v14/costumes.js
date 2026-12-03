@@ -770,10 +770,10 @@ function idolCostume(def,c,attach) {
   }
 }
 
-export function wardrobeFor(character) {
+export function wardrobeFor(character, closeup = false) {
   return {
     fitHeads(rig, c, cosmetics) {
-      if (!fitSculptedHead(rig, c, cosmetics)) fitHeads(rig, c, cosmetics);
+      if (!fitSculptedHead(rig, c, cosmetics, closeup)) fitHeads(rig, c, cosmetics);
     },
     independentFeet: character.id === 'fizz',
     shape(w,h,d,color) {

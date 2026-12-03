@@ -10,7 +10,7 @@ import { fitBody, hasFullBody } from './body-models.js';
 import { sculptBox, inkCostume } from './sculpt.js';
 import { colorPaintedKit } from './hero-sculpt.js';
 import { signatureGuard, signatureStrike, carryStride, carriedWeapon, compactGuard, fighterPerformance, showcaseStance } from './hero-motion.js';
-import { attackLimb, choreograph, shoulders, gammothGuard, gammothSpecial, reactToStrike } from './performance.js';
+import { attackLimb, choreograph, shoulders, gammothGuard, gammothStride, gammothSpecial, reactToStrike } from './performance.js';
 import { animateHands, animateCloth } from './hand-rig.js';
 import { aimStrike, meetClap, strikePath } from './strike-contact.js';
 import { dressDynamics } from './regalia.js';
@@ -95,7 +95,7 @@ export class Fighter {
     this.motion = motionFor(this.c);
     this.baseSize = cos.size || 1; this.size = this.baseSize;
     this.buffs = { power: 0, speed: 0, giant: 0, star: 0, hammer: 0, barrier: 0 }; this.held = null;
-    this.rig = buildChar(charId, cos, sculptBox, wardrobeFor(this.c));
+    this.rig = buildChar(charId, cos, sculptBox, wardrobeFor(this.c, Boolean(game.showcase || game.portrait)));
     const fabric = costumeTexture();
     if (fabric) {
       this.rig.mats.matte.map = fabric;
@@ -868,8 +868,8 @@ export class Fighter {
         if (st === 'idle') {
           readyPose(P, this, breathe);
           signatureGuard(P, c.id, breathe);
-          if (this.id === 'gammoth') gammothGuard(P, breathe);
           if (this.game.showcase) showcaseStance(this, P);
+          if (this.id === 'gammoth') gammothGuard(P, breathe, this.game.showcase);
           bob = breathe * 0.016;
         }
         if (st === 'landing') {
@@ -895,6 +895,7 @@ export class Fighter {
         const phase = lerp(this.prior.stride, this.stridePhase, alpha);
         stridePose(P, this, phase-Math.PI/2, speed);
         carryStride(P, this, phase-Math.PI/2, speed);
+        if (this.id === 'gammoth') gammothStride(P, phase-Math.PI/2, speed);
         bob = 0.035 * Math.abs(Math.cos(phase)) * speed;
         rate = 38;
         break;

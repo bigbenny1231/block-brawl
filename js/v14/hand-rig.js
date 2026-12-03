@@ -1,5 +1,6 @@
 import { Bone, MathUtils, Vector3 } from '../../lib/three.module.min.js';
 import { fingerLandmarks } from './fighter-digits.js';
+import { gammothFingers } from './gammoth-fingers.js';
 
 const fingers = ['index', 'middle', 'ring', 'little', 'thumb'];
 const curl = [1.16, 1.52, 1.06];
@@ -7,7 +8,7 @@ const thumbCurl = [.64, .92, .54];
 const jointTension = [1, .98, 1.02, 1.09];
 
 export function addFingerBones(rig, id) {
-  const data = fingerLandmarks[id];
+  const data = id === 'gammoth' ? gammothFingers : fingerLandmarks[id];
   if (!data) return [];
   const bones = [];
   rig.handPose = [0, 1].map(hand => {

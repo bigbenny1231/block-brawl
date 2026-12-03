@@ -188,7 +188,6 @@ const showcase = {
   webline: {hy:.19,aLx:-.55,aLz:.31,crouch:.46}, fizz:{hx:.09,hd:-.11},
   rattle: {hy:-.27,aLx:-.53,hd:.09}, ironclad:{aRx:.08,aLx:-.31,aRz:-.30,aLz:.27,hy:-.17},
   venomaw: {hy:-.21,crouch:.28,aRx:-.16,aLx:-.49,hd:.11},
-  gammoth: {aRx:.15,aLx:-.26,aRz:-.15,aLz:.23,eR:-.57,eL:-.79,hx:.075,hy:-.24,hd:.04,crouch:.21,lean:.09},
   rumi: {aLx:-.26,hy:-.18,hd:-.10,lean:.08}, mira:{aLx:-.29,aLz:.24,hy:.22,lean:.09},
   zoey: {aLx:-.47,aLz:.25,hy:-.29,hd:-.12}, jinu:{aRx:.15,aLx:-.31,hy:.17,hd:.05},
   abby: {hy:-.19,aLz:.24,aLx:-.33,hx:.06}, mystery:{hy:.19,aLz:.22,aLx:-.35,hd:.18},
