@@ -14,7 +14,7 @@ let finishMap;
 export const hasBody = id => forms.has(id);
 export const hasFullBody = id => forms.has(id) && !mounted.has(id);
 
-export function installBodies(buffer, detailTexture) {
+export function installBodies(buffer, detailTexture, { replaceRoster = true } = {}) {
   const data = new DataView(buffer);
   const decoder = new TextDecoder();
   const loaded = new Map();
@@ -54,8 +54,14 @@ export function installBodies(buffer, detailTexture) {
     loaded.set(id, geometry);
   }
   if (offset !== buffer.byteLength) throw Error('Invalid fighter sculpture length');
-  forms.clear();
-  for (const [id, geometry] of loaded) forms.set(id, geometry);
+  if (replaceRoster) {
+    for (const geometry of forms.values()) geometry.dispose();
+    forms.clear();
+  }
+  for (const [id, geometry] of loaded) {
+    forms.get(id)?.dispose();
+    forms.set(id, geometry);
+  }
   finishMap = detailTexture;
 }
 
@@ -103,9 +109,10 @@ export function fitBody(rig, character, cosmetics) {
   if (full) preserveBodyVolume(rig, mesh);
 }
 
-// Rivet's brow, jaw and eyewear share one sculpture with fixed pigments.
-export function fitSculptedHead(rig, character, cosmetics) {
-  const geometry = forms.get(character.id + '-head');
+// Detailed heads use the same material and palette as their skinned bodies.
+export function fitSculptedHead(rig, character, cosmetics, closeup = false) {
+  const id = character.id + '-head';
+  const geometry = (closeup ? null : forms.get(id + '-match')) ?? forms.get(id);
   if (!geometry) return false;
   const old = rig.head.children[0];
   old.traverse(object => object.geometry?.dispose());

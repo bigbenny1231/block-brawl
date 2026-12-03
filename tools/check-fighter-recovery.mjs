@@ -6,9 +6,13 @@ import { CHAR_ORDER } from '../js/characters.js';
 import { installBodies, hasFullBody } from '../js/v14/body-models.js';
 import { DT, Fighter } from '../js/v14/fighter.js';
 
-const asset = new URL('../art/v14/fighter-detail.bin.gz', import.meta.url);
-const bodyBytes = gunzipSync(await readFile(asset));
-installBodies(bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength), new Texture());
+const finish = new Texture();
+for (const [i, file] of ['fighter-detail.bin.gz', 'gammoth-sculpt.bin.gz'].entries()) {
+  const asset = new URL('../art/v14/' + file, import.meta.url);
+  const bodyBytes = gunzipSync(await readFile(asset));
+  installBodies(bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength), finish,
+    { replaceRoster: i === 0 });
+}
 
 const arena = { fighters: [] };
 for (const id of CHAR_ORDER.filter(hasFullBody)) {
