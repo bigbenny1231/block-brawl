@@ -3,13 +3,15 @@ import { addFighterPalette } from './fighter-palette.js';
 // One seamless scan of surface height, with separate channels for skin,
 // woven fabric, leather and hard finishes. Rest-space directions follow the
 // sculpture through rotations and finger or cloth deformation.
-export function applyFighterFinish(shader, rig, texture, rim, palette, portrait) {
+export function applyFighterFinish(shader, rig, texture, rim, palette, portrait, reference, stonehide) {
   shader.uniforms.fighterFinish = { value: texture };
   shader.uniforms.fighterRim = { value: rim };
+  if (reference) shader.uniforms.referenceFinish = { value: reference };
   shader.uniforms.bodyHit = rig.contact.strength;
   shader.uniforms.bodyCenter = rig.contact.center;
   shader.uniforms.bodyRadius = rig.contact.radius;
   shader.vertexShader = `
+    ${reference ? 'attribute vec4 referenceUv; varying vec4 vReferenceUv;' : ''}
     attribute vec3 bodyMaterial;
     attribute vec4 bodyFinish;
     varying vec3 vSurface;
@@ -19,6 +21,7 @@ export function applyFighterFinish(shader, rig, texture, rim, palette, portrait)
     varying vec2 vStrikePoint;
   ` + shader.vertexShader.replace('#include <project_vertex>', `
     #include <project_vertex>
+    ${reference ? 'vReferenceUv = referenceUv;' : ''}
     vSurface = bodyMaterial;
     vTreatment = bodyFinish.xyz;
     vRest = position;
@@ -31,6 +34,7 @@ export function applyFighterFinish(shader, rig, texture, rim, palette, portrait)
     varying vec3 vRestNormal;
     varying vec3 vTreatment;
     varying vec2 vStrikePoint;
+    ${reference ? 'uniform sampler2D referenceFinish; varying vec4 vReferenceUv;' : ''}
     uniform sampler2D fighterFinish;
     uniform vec3 fighterRim;
     uniform float bodyHit;
@@ -66,8 +70,21 @@ export function applyFighterFinish(shader, rig, texture, rim, palette, portrait)
       vec4 finish = sampleTreatment(vRest, vRestNormal);
       float relief = dot(finish - .5, vec4(skin, fabric, leather, hard));
       float abrasion = smoothstep(.08, .31, length(dFdx(vRestNormal)) + length(dFdy(vRestNormal)));
+      ${reference ? `
+        float facing = normalize(vRestNormal).z;
+        vec4 front = texture2D(referenceFinish, vReferenceUv.xz);
+        vec4 rear = texture2D(referenceFinish, vReferenceUv.yz);
+        float frontCoverage = smoothstep(.06,.70,facing) * front.a;
+        float rearCoverage = smoothstep(.06,.70,-facing) * rear.a;
+        vec3 colorBalance = vec3(1.19, 1.25, 1.13);
+        diffuseColor.rgb = mix(diffuseColor.rgb, front.rgb * colorBalance, vReferenceUv.w * frontCoverage);
+        diffuseColor.rgb = mix(diffuseColor.rgb, rear.rgb * colorBalance, vReferenceUv.w * rearCoverage);
+      ` : ''}
       diffuseColor.rgb *= 1.0 + relief * (.17 + .11 * fabric) + abrasion * hard * .042;
-      ${palette.dye ? `diffuseColor.rgb = shadeFighterPalette(diffuseColor.rgb,
+      ${stonehide ? `
+        float luminance = dot(diffuseColor.rgb, vec3(.2126,.7152,.0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, luminance * vec3(.80,.94,1.10), skin * .97);
+      ` : palette.dye ? `diffuseColor.rgb = shadeFighterPalette(diffuseColor.rgb,
         vSurface.z * (1.0 - skin * ${palette.protectSkin ? '.93' : '.03'}) ${palette.greenPipper ? '* (1.0 - leather * .95)' : ''});` : ''}
     `)
     .replace('#include <roughnessmap_fragment>', `

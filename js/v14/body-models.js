@@ -9,12 +9,12 @@ const forms = new Map();
 const mounted = new Set(['fizz', 'skiff', 'hip-hop']);
 const pigment = Float32Array.from({ length: 256 }, (_, value) => THREE.ColorManagement.toWorkingColorSpace(
   new THREE.Color().setRGB(value / 255, 0, 0), THREE.SRGBColorSpace).r);
-let finishMap;
+let finishMap, fittedMap;
 
 export const hasBody = id => forms.has(id);
 export const hasFullBody = id => forms.has(id) && !mounted.has(id);
 
-export function installBodies(buffer, detailTexture, { replaceRoster = true } = {}) {
+export function installBodies(buffer, detailTexture, { replaceRoster = true, reference = null } = {}) {
   const data = new DataView(buffer);
   const decoder = new TextDecoder();
   const loaded = new Map();
@@ -28,7 +28,9 @@ export function installBodies(buffer, detailTexture, { replaceRoster = true } = 
     offset += length;
     return values;
   }
-  if (decoder.decode(bytes(4)) !== 'BBA2') throw Error('Invalid fighter sculpture file');
+  const format = decoder.decode(bytes(4));
+  const mapped = format === 'BBA3';
+  if (!mapped && format !== 'BBA2') throw Error('Invalid fighter sculpture file');
   const count = byte();
   for (let model = 0; model < count; model++) {
     const id = decoder.decode(bytes(byte()));
@@ -45,6 +47,10 @@ export function installBodies(buffer, detailTexture, { replaceRoster = true } = 
     geometry.setAttribute('bodyFinish', new THREE.BufferAttribute(finish, 4, true));
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4, true));
+    if (mapped) {
+      const uv = Uint16Array.from({ length: vertices * 4 }, short);
+      geometry.setAttribute('referenceUv', new THREE.BufferAttribute(uv, 4, true));
+    }
     geometry.setIndex(new THREE.BufferAttribute(Uint16Array.from({ length: triangles * 3 }, short), 1));
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
@@ -56,6 +62,7 @@ export function installBodies(buffer, detailTexture, { replaceRoster = true } = 
   if (offset !== buffer.byteLength) throw Error('Invalid fighter sculpture length');
   if (replaceRoster) {
     for (const geometry of forms.values()) geometry.dispose();
+    fittedMap = null;
     forms.clear();
   }
   for (const [id, geometry] of loaded) {
@@ -63,17 +70,20 @@ export function installBodies(buffer, detailTexture, { replaceRoster = true } = 
     forms.set(id, geometry);
   }
   finishMap = detailTexture;
+  if (reference) fittedMap = reference;
 }
 
-function materialFor(rig, character, cosmetics, portrait = false) {
+function materialFor(rig, character, cosmetics, geometry, portrait = false) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: .14 });
   material.color = rig.mats.matte.color;
   material.emissive = rig.mats.matte.emissive;
   material.envMapIntensity = portrait ? .56 : .49;
   const rim = new THREE.Color(character.fx[1]).lerp(new THREE.Color('#f0eafa'), .75);
   const palette = fighterPalette(character, cosmetics.skin);
-  material.customProgramCacheKey = () => 'fighter-finish-' + [Boolean(palette.dye), palette.signature, palette.greenPipper, palette.protectSkin, portrait].join('-');
-  material.onBeforeCompile = shader => applyFighterFinish(shader, rig, finishMap, rim, palette, portrait);
+  const reference = geometry.hasAttribute('referenceUv') ? fittedMap : null;
+  const stonehide = Boolean(reference) && cosmetics.skin === 'stonehide';
+  material.customProgramCacheKey = () => 'fighter-finish-' + [Boolean(palette.dye), palette.signature, palette.greenPipper, palette.protectSkin, portrait, Boolean(reference), stonehide].join('-');
+  material.onBeforeCompile = shader => applyFighterFinish(shader, rig, finishMap, rim, palette, portrait, reference, stonehide);
   return material;
 }
 
@@ -85,7 +95,7 @@ export function fitBody(rig, character, cosmetics) {
   if (geometry.userData.cloth) {
     rig.cloth = { speed: 0, bend: 0, lastSpeed: 0, motion: { value: new THREE.Vector4() } };
   }
-  const material = materialFor(rig, character, cosmetics);
+  const material = materialFor(rig, character, cosmetics, geometry);
   const bones = [rig.face, rig.hips, rig.spine, rig.armR, rig.elbowR, rig.wristR, rig.armL, rig.elbowL,
     rig.wristL, rig.legR, rig.kneeR, rig.ankleR, rig.legL, rig.kneeL, rig.ankleL];
   if (full) bones.push(...addFingerBones(rig, character.id));
@@ -117,7 +127,7 @@ export function fitSculptedHead(rig, character, cosmetics, closeup = false) {
   const old = rig.head.children[0];
   old.traverse(object => object.geometry?.dispose());
   old.clear();
-  const material = materialFor(rig, character, cosmetics, true);
+  const material = materialFor(rig, character, cosmetics, geometry, true);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'sculpted-head-' + character.id;
   mesh.castShadow = mesh.receiveShadow = true;

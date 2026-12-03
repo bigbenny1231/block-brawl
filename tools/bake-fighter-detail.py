@@ -161,7 +161,7 @@ def build_hand(name, r, side, border, color):
     armoured = name in {'ironclad','bristle','malgore','gwi-ma','brimshell','rattle'}
     palm_color = color.copy()
     if name == 'gammoth':
-        palm_color = srgb('748d53')
+        palm_color = srgb('7a755d')
     elif name == 'ironclad':
         palm_color = srgb('908a79')
     elif bare and r['skin']:
@@ -399,7 +399,7 @@ def project_front(xy, vertices, triangles, data):
 
 
 
-def pack(name, mesh):
+def pack(name, mesh, projection=None):
     point, faces, a = mesh
     joints, pigment, settings, surface = a[:,:45],a[:,45:48],a[:,48:51],a[:,51:55]
     lo = point.min(axis=0)
@@ -419,6 +419,10 @@ def pack(name, mesh):
     out += position.tobytes() + top.astype('u1').tobytes() + blend.astype('u1').tobytes()
     for feature in [pigment,settings,surface]:
         out += np.round(np.clip(feature,0,1)*255).astype('u1').tobytes()
+    if projection is not None:
+        if projection.shape != (len(point), 4):
+            raise ValueError(f'Invalid texture coordinates in {name}')
+        out += np.round(np.clip(projection, 0, 1)*65535).astype('<u2').tobytes()
     out += faces.astype('<u2').tobytes()
     return bytes(out)
 
